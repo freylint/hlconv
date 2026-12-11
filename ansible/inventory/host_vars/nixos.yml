@@ -1,0 +1,52 @@
+# Host 'nixos': the desktop this fleet was written for. This is the
+# Ansible-side home of what used to be
+# ../../roles/fleet/files/fleet/hosts/nixos.nix.
+#
+# A host file says what this machine IS and what its accounts want. It cannot
+# say the kernel or the tier-1 system list, because the role decides both, in
+# ../../roles/fleet/meta/units.yml under `roles:`. It cannot say anything a
+# capability owns. And it cannot say the unit list, which is derived from the
+# features below.
+#
+# It used to list the hardware-nixos, base and tweaks systems itself. Machine
+# #2 would have had to repeat that list, and could have quietly left one out.
+# So only the hardware stays here, because that is the one part no two machines
+# share.
+#
+# Everything the fleet writes lives under one key, `fleet_host`, so it cannot
+# clash with Ansible's own host vars. The compiler
+# (../../compile_manifest.py) reads nothing else out of this file. The host's
+# name is the filename without the extension, not a key.
+fleet_host:
+  role: desktop
+
+  # QUOTED on purpose. Unquoted, 26.05 is a YAML number, and the NixOS option
+  # wants a string.
+  stateVersion: "26.05"
+  zram: true
+  # This is a system NAME. The composer resolves it against
+  # ../../roles/fleet/files/systems. A host cannot name a path inside another
+  # flake, and a system used to be its own flake.
+  hardware: hardware-nixos
+
+  accounts:
+    gen:
+      # A path RELATIVE TO THE FLAKE ROOT, which is
+      # ansible/roles/fleet/files/, not relative to this file.
+      module: users/gen.nix
+      # ORDER MATTERS. It reaches the order of the capability bus's module
+      # imports, and so it reaches the derivation. Do not sort either list.
+      features: [dev, gaming, ai, claude-code, communications, nvf, openclaw, vpn]
+      # These are requests, not grants.
+      requires: [sudo_nopasswd, linger, autologin]
+
+    media:
+      module: users/media.nix
+      # The Proton VPN app, the one thing this account has beyond the shared
+      # home-manager module and the machine-wide Firefox. The feature brings
+      # the `networkmanager` group with it (see
+      # ../../roles/fleet/meta/units.yml), and this account, which has no
+      # password, has no other way to get that group. Without it, every connect
+      # pops up a polkit prompt, and an empty password cannot answer one.
+      features: [vpn]
+      requires: []

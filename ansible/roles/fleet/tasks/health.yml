@@ -1,0 +1,50 @@
+# The gate that runs after a switch. `serial: 1` in the playbook, plus a
+# failure here, stops a bad generation from reaching the rest of the fleet.
+#
+# Both reads carry `check_mode: false`. If they get skipped, they register no
+# stdout, and the assert below reads '' as a failed system.
+- name: systemd reports no failed units
+  ansible.builtin.command:
+    cmd: systemctl is-system-running
+  register: sysrun
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Which units failed, if any
+  ansible.builtin.command:
+    cmd: systemctl --failed --no-legend --plain
+  register: failed_units
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+# The `failed_when: false` above is there because
+# `systemctl is-system-running` exits non-zero on a DEGRADED system. On such a
+# system that exit code IS the answer, so Ansible should not treat it as an
+# error. But it also hides the command producing nothing at all, and then the
+# gate read '' as a state:
+#
+#   nixos is '' after switching. Failed units: none reported
+#
+# That message describes nothing and names no cause. systemd always prints a
+# state word when it answers, so empty stdout means the command did not run.
+# format.sh needed the same distinction: a tool that could not start says
+# nothing about the thing it was asked to judge.
+- name: systemctl answered at all
+  ansible.builtin.assert:
+    that: sysrun.stdout | length > 0
+    fail_msg: >-
+      `systemctl is-system-running` produced no output on {{ inventory_hostname }}
+      (rc {{ sysrun.rc | default('?') }}):
+      {{ sysrun.stderr | default('') | trim or 'no stderr' }}.
+      That is the command failing, not an answer about the system. The health
+      gate has nothing to judge.
+
+- name: Gate
+  ansible.builtin.assert:
+    that: sysrun.stdout in ['running', 'starting']
+    fail_msg: >-
+      {{ inventory_hostname }} is '{{ sysrun.stdout }}' after switching.
+      Failed units: {{ failed_units.stdout_lines | default([]) | join(', ') or 'none reported' }}
+    success_msg: "{{ inventory_hostname }}: {{ sysrun.stdout }}"

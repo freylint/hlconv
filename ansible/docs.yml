@@ -1,0 +1,51 @@
+# What is in this repo, answered by the repo itself.
+#
+# This is separate from ./playbook.yml on purpose. That playbook is the fleet,
+# gated by an `always` play, so attaching a listing to it would put this in
+# front of every switch. This operation acts on the checkout, not on a host. It
+# runs on `control` and reaches no machine over the network. It is also
+# separate from ./cicd.yml, for a narrower reason: that playbook holds the
+# commands that write things. format rewrites files, and deploy switches a live
+# machine. This one cannot write at all.
+#
+# Two things here copy ./cicd.yml's measured way of doing it. Neither is a
+# matter of taste:
+#
+#  1. Use `include_role` with an `apply:` block. Never a bare dynamic include,
+#     and never `import_role`. A bare include does not pass its tags to the
+#     tasks it includes, so `--tags format` once ran the include and skipped
+#     its body: one operation asked for, nothing run, no message, exit 0.
+#     `import_role` fixes that and breaks something else. Ansible then checks
+#     every imported entry point's arguments on every run.
+#
+#  2. One operation per play, with its own tag, so adding a second operation
+#     here later cannot run as a side effect of asking for this one.
+#
+# This play is NOT tagged `never`, and that is the difference from ./cicd.yml's
+# deploy play. `never` is for an operation whose cost cannot be taken back.
+# That play switches a live machine, and ./playbook.yml's install play wipes a
+# disk. This one prints text to stdout and writes nothing, so it belongs in the
+# default run, where `ansible-playbook docs.yml` with no arguments is a useful
+# command instead of doing nothing.
+#
+#   ansible-playbook docs.yml                       the whole tracked tree
+#   ansible-playbook docs.yml --tags tree \
+#     -e '{"docs_tree_args": ["-L", "2"]}'          top two levels only
+#   ansible-doc -t role docs                        the operation and its options
+#
+# There is no script behind this. roles/docs/tasks/tree.yml runs the pipe
+# itself, `git ls-files | tree --fromfile -a`. So a checkout with no Ansible on
+# PATH can see its own shape by typing those two commands, or just `tree`,
+# which the dev shell aliases to exactly that.
+---
+- name: List the workspace as a file tree
+  hosts: control
+  gather_facts: false
+  tags: [tree]
+  tasks:
+    - name: Tree
+      ansible.builtin.include_role:
+        name: docs
+        tasks_from: tree
+        apply:
+          tags: [tree]

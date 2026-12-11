@@ -1,0 +1,11 @@
+# Ansible role metadata, and dependencies only. The Nix tier declaration lives
+# in ./nix.yml, because Ansible checks this file against a closed schema and
+# refuses an unknown top-level key:
+#   ERROR! Unexpected key in role meta: nix
+# That breaks ansible-playbook outright, even --syntax-check.
+#
+# The fleet is ONE role with one entry point per operation, not five roles.
+# Measured: ten ways to expose the operations were scored on seven tests. This
+# shape pulls the best of them together, and it is the only one of eleven that
+# scores on all seven.
+dependencies: []

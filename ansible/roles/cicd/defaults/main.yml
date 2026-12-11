@@ -1,0 +1,23 @@
+# This file is what actually sets the variables. It is not a second copy of the
+# `default:` keys in ../meta/argument_specs.yml.
+#
+# This was measured. With the defaults declared only in the argument spec,
+# `ansible-playbook cicd.yml` failed with
+#
+#   Error while resolving value for 'cmd': 'cicd_format_args' is undefined
+#
+# and that came after the spec's own validation task had already said ok. An
+# argument spec checks and documents. It does not put a value into the role's
+# scope. So the spec keeps its `default:`, which is what
+# `ansible-doc -t role cicd` prints and what tells a reader that the form which
+# changes nothing is the default. The values live here, where Ansible reads
+# them.
+#
+# Both are the form that changes nothing, for the reason the spec gives.
+---
+# `-c` checks and writes nothing. `[]` formats in place.
+cicd_format_args: ["-c"]
+# `-n` is the dry run: gate, build, diff and health, with no switch. `["-y"]`
+# is the only form that switches with nobody watching, because a bare deploy.sh
+# asks first.
+cicd_deploy_args: ["-n"]

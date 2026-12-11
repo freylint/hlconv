@@ -1,0 +1,29 @@
+# ../../../check_graph.py reads this file. Ansible does not.
+#
+# This role describes the checkout to whoever is reading it. It answers "what is
+# in this repo" from the repo itself, so the answer cannot go stale the way a
+# hand-written layout section in a README does.
+#
+# `composes: false` is a true statement about this role, not a default somebody
+# left behind. There is nothing under ../templates, and there should not be.
+# This role renders no config, reaches no host, and produces no file at all.
+# Check (3) makes sure the declaration and the files agree both ways, so adding
+# a .nix.j2 here later without flipping this flag is an error. It gets caught
+# instead of quietly widening what this role does.
+tier: tooling
+composes: false
+
+# The operations this role has, checked four ways: against this list, the task
+# files on disk (../tasks/tree.yml), the entry points in ./argument_specs.yml,
+# and the tasks_from: names in ../../../docs.yml. An operation in three of
+# those four places is an error, not a half-wired command to put up with.
+#
+# There is one operation, and it has no ../files/ of its own. That is where this
+# role differs from ../../cicd/meta/nix.yml. That role keeps its two operations
+# as scripts and wraps them, because each one is a real program worth running
+# outside Ansible. This one is a single pipe, `git ls-files | tree
+# --fromfile -a`, written out in ../tasks/tree.yml. A script holding only that
+# would add a file, a shebang and a second argument parser between the operator
+# and the two commands that actually run. Both roles follow the same rule: one
+# copy of the logic. Here that copy is the task.
+operations: [tree]

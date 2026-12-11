@@ -1,0 +1,149 @@
+#!/usr/bin/env bash
+# The fleet, from the command line. One subcommand per operation, sitting in
+# front of ../playbook.yml and the one ../roles/fleet role.
+#
+#   fleet                      gate, then secrets/switch/health per host
+#   fleet switch nixos         one host, gated
+#   fleet install build01      first install -- WIPES THAT HOST'S DISK
+#   fleet check                gate only, touches nothing
+#   fleet ops                  the operations, read from the role
+#   fleet doc                  every entry point and its arguments
+#   fleet -- --check           anything after -- goes to ansible-playbook
+#
+# Here is what this adds over a bare `ansible-playbook --tags`. All of it was
+# MEASURED while the ten endpoint designs were scored:
+#
+#   * an unknown operation is refused BY NAME before Ansible starts. A typo in
+#     a tag, like `--tags swtich`, runs a playbook that does nothing and EXITS
+#     0, which is the worst thing a deploy command can do.
+#   * the operation list is read from roles/fleet/tasks, so the DISPATCH cannot
+#     disagree about which operations exist. (The usage table below is written
+#     by hand, so it can.)
+#   * the script fills in the flags you must not forget: --tags install for the
+#     path that destroys data, and --limit for one host.
+#   * naming a host does not switch the gate off. The gate is its own play, on
+#     the `control` group, so a bare `--limit nixos` matched none of its hosts.
+#     Ansible printed `skipping: no hosts matched` and went on to the switch,
+#     UNGATED, and EXIT 0. So every operation addresses both at once,
+#     `control:<host>`, not the host alone. Tags pick which TASKS run, --limit
+#     picks which HOSTS a play gets, and a play with no hosts runs no tasks,
+#     whatever its tags say.
+#
+# Keeping a plain script in the repo, next to the Nix wrapper, lets a checkout
+# run it with nothing installed but ansible. The flake's `fleet` package WRAPS
+# THIS FILE instead of saying it all again.
+set -euo pipefail
+
+# FLEET_DIR has to be obeyed, and it has to mean the same thing here as in the
+# flake's `fleet` wrapper (see flake.nix, fleetCli), which execs this file.
+# Over there it was MEASURED quietly ignoring a wrong value: FLEET_DIR=/tmp
+# listed the operations and exited 0, against a different inventory than the
+# one named. The same fallback used to be here. A deploy command that runs
+# against an inventory you did not ask for is the worst thing that can happen,
+# so a bad FLEET_DIR is an error on both paths.
+here=$(dirname -- "${BASH_SOURCE[0]}")
+if [[ -n ${FLEET_DIR:-} ]]; then
+  if [[ ! -f $FLEET_DIR/ansible/playbook.yml ]]; then
+    printf 'fleet: FLEET_DIR=%s has no ansible/playbook.yml\n' "$FLEET_DIR" >&2
+    exit 1
+  fi
+  root=$FLEET_DIR
+else
+  root=$(git -C "$here" rev-parse --show-toplevel 2>/dev/null || true)
+  # Not a git tree, or somebody else's tree. This script knows where it
+  # lives.
+  [[ -n $root && -f $root/ansible/playbook.yml ]] || root=$(cd -- "$here/../.." && pwd)
+fi
+cd "$root/ansible"
+
+# The operations ARE the role's task files. There is no list in this script.
+ops() { basename -s .yml -a roles/fleet/tasks/*.yml | grep -v '^main$' | sort; }
+
+usage() {
+  cat <<USAGE
+usage: fleet [operation] [host] [-- ansible-playbook args...]
+
+  deploy  [host]   gate, then secrets, switch and health per host (the default)
+  check            gate only: graph checks and one evaluation per host
+  switch  [host]   build and activate
+  health  [host]   post-switch gate
+  secrets [host]   place the initial password hash (needs initial_password_hash)
+  install <host>   FIRST INSTALL -- WIPES THAT HOST'S DISK
+
+  ops              the operations this role has, read from the role
+  doc              ansible-doc for every entry point and its arguments
+
+Every operation runs the fleet gate first -- naming a host narrows the deploy,
+not the gate. Opting out is explicit:
+  fleet switch nixos -- --skip-tags check
+
+Nothing is applied until an operation other than check or doc is named.
+USAGE
+}
+
+# A `--` in front means "use the default operation, and the rest is for
+# ansible-playbook", as in `fleet -- --check`. The table above has described it
+# from the start, and it was broken from the start. `op=${1:-…}` read the `--`
+# itself as the operation name, so the one form that exists to pass a flag to
+# the whole fleet gave
+#
+#   fleet: no such operation: --        exit 64
+#
+# That is the same shape as the typo'd-tag failure this script exists to stop,
+# except this one was in the usage text. Checked by running
+# `fleet -- --list-tags`, which proves the parse without deploying anything.
+if [[ ${1:-} == -- ]]; then
+  op=deploy
+  shift
+else
+  op=${1:-deploy}
+  shift || true
+fi
+
+# A plain word after the operation is a host. Anything starting with - is for
+# ansible-playbook. (The test is `!= -*`, not `!= --*`: the first version of
+# this parser read `-e k=v` as a host name and passed `--limit -e` to Ansible.)
+#
+# The pattern is `control:<host>`, not a bare `<host>`. It covers both, so the
+# gate play still has a host to run on. That keeps `fleet switch nixos` gated,
+# and it keeps the `fleet` fact the gate publishes in range for the operations
+# that read it (install reads hostvars['localhost'].fleet). Both deploy plays
+# say `hosts: all:!control`, so widening the pattern cannot turn the control
+# node into a deploy target.
+limit=()
+if [[ ${1:-} != "" && ${1:-} != -* ]]; then
+  limit=(--limit "control:$1")
+  shift
+fi
+[[ ${1:-} == -- ]] && shift
+
+case $op in
+  -h | --help | help)
+    usage
+    exit 0
+    ;;
+  ops)
+    ops
+    exit 0
+    ;;
+  doc) exec ansible-doc -t role -r roles fleet ;;
+  deploy) tags=() ;;
+  *)
+    if ops | grep -qx -- "$op"; then
+      tags=(--tags "$op")
+    else
+      printf 'fleet: no such operation: %s\n\n' "$op" >&2
+      usage >&2
+      exit 64
+    fi
+    ;;
+esac
+
+# install repartitions a machine, so it refuses to address the whole fleet.
+if [[ $op == install && ${#limit[@]} -eq 0 ]]; then
+  printf 'fleet: install names one host: fleet install <host>\n' >&2
+  printf '       (it wipes that host%ss disk, so it will not address the fleet)\n' "'" >&2
+  exit 64
+fi
+
+exec ansible-playbook playbook.yml "${tags[@]}" "${limit[@]}" "$@"

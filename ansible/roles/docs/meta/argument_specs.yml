@@ -1,0 +1,42 @@
+# One entry point per operation, plus `main`, with every option typed and
+# described.
+#
+# Every option needs a `description`, for a reason. Without one,
+# `ansible-doc -t role docs` refuses the ENTIRE file:
+#
+#   All (sub-)options and return values must have a 'description' field
+#
+# The short form `args: {type: list}` still works at run time, so it passes
+# quietly while destroying the findability this file exists for.
+# ../../../check_graph.py also fails on any option here with no description.
+#
+# The default here is `[]`, and that default really is safe, because EVERY form
+# of this operation only reads. ../../cicd defaults to `-c` and `-n` because its
+# scripts write files and switch machines. There is nothing to hold back here,
+# so a check-only flag added just to look like cicd's would be a fake guard. It
+# would teach a reader that the bare form is dangerous here, and that is
+# false.
+---
+argument_specs:
+  main:
+    short_description: No default operation -- this role is entered by name
+    options: {}
+
+  tree:
+    short_description: Print the workspace as a plain-text file tree
+    options:
+      docs_tree_args:
+        type: list
+        elements: str
+        required: false
+        default: []
+        description: >-
+          Arguments added to the `tree` command that tasks/tree.yml runs. These
+          are the binary's own options, not a set this repo invented, and
+          nothing checks them twice here, because `tree` is the one parser. The
+          default is the empty list, which gives the whole tracked tree, every
+          level, written to stdout. `["-L", "2"]` limits the depth, for a
+          top-level overview. `["--dirsfirst"]` puts directories ahead of
+          files. `["--help"]` prints tree's own full list. Two are not
+          available: `--fromfile` and `-a`, which the task already passed and
+          which the listing depends on.

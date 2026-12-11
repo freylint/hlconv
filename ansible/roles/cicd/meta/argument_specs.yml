@@ -1,0 +1,53 @@
+# One entry point per operation, with every option typed and described.
+#
+# Every option has to have a `description`. Leave one out and
+# `ansible-doc -t role cicd` refuses the ENTIRE file:
+#
+#   All (sub-)options and return values must have a 'description' field
+#
+# The short form `args: {type: list}` still works at run time, so it destroys
+# the findability this file exists for and says nothing about it.
+# ../../../check_graph.py also fails on any option here with no description.
+#
+# Both operations default to the form that changes nothing. The scripts default
+# the other way. Run bare, `files/deploy.sh` switches this machine after asking,
+# and `files/format.sh` rewrites files. A prompt protects a person at a terminal
+# and protects a playbook not at all, because a playbook may have no terminal to
+# answer from. So here, the form that changes something has to be asked for by
+# name.
+---
+argument_specs:
+  main:
+    short_description: No default operation -- this role is entered by name
+    options: {}
+
+  deploy:
+    short_description: Update THIS machine, through the fleet's own gated switch
+    options:
+      cicd_deploy_args:
+        type: list
+        elements: str
+        required: false
+        default: ["-n"]
+        description: >-
+          The arguments handed to files/deploy.sh. The default is `-n`, the dry
+          run: gate, build, diff and health, with no switch. Pass `["-y"]` to
+          really switch this machine with no confirmation prompt. That is the
+          only form that works with nobody watching, because a bare deploy.sh
+          asks, and a playbook has no terminal to answer from. Anything the
+          script accepts is valid here. Nothing checks it twice, because the
+          script is the one parser.
+
+  format:
+    short_description: Format, or check the formatting of, every Nix and shell file
+    options:
+      cicd_format_args:
+        type: list
+        elements: str
+        required: false
+        default: ["-c"]
+        description: >-
+          The arguments handed to files/format.sh. The default is `-c`, which
+          checks and writes nothing. That is the form a CI run wants, because it
+          fails on unformatted input instead of quietly leaving a dirty work
+          tree. Pass `[]` to format in place.

@@ -1,0 +1,63 @@
+# The repo's own CI, plus the one operator command that acts on this machine.
+#
+# This is separate from ./playbook.yml on purpose. That playbook is the FLEET,
+# gated by an `always` play, so adding formatting to it would put a formatter
+# in front of every switch. These operations act on the CHECKOUT, not on a
+# host. They run on `control` and reach no machine over the network.
+#
+# Three things here copy ./playbook.yml's way of doing it, and taste is not the
+# reason:
+#
+#  1. Use `include_role` with an `apply:` block. Never a bare dynamic include,
+#     and never `import_role`. A bare include does not pass its tags to the
+#     tasks it includes, so `--tags format` ran the include and skipped its
+#     body. We asked for one operation, NOTHING ran, there was no message, and
+#     it exited 0. `import_role` fixes that and breaks something else. Ansible
+#     then checks every imported entry point's arguments on every run.
+#
+#  2. One operation per play, each with its own tag, so neither can run as a
+#     side effect of asking for the other.
+#
+#  3. The deploy play is tagged `never`, the same way ./playbook.yml tags its
+#     install play. So `ansible-playbook cicd.yml` with no tags is the CI run,
+#     a formatting check that writes nothing, and switching this machine has to
+#     be asked for by name.
+#
+#   ansible-playbook cicd.yml                       format --check, writes nothing
+#   ansible-playbook cicd.yml --tags format \
+#     -e '{"cicd_format_args": []}'                 format in place
+#   ansible-playbook cicd.yml --tags deploy         gate, build, diff, health; no switch
+#   ansible-playbook cicd.yml --tags deploy \
+#     -e '{"cicd_deploy_args": ["-y"]}'             actually switch THIS machine
+#
+# The scripts stay runnable on their own. roles/cicd/files/format.sh -c is the
+# same program this reaches. So a checkout with no Ansible on PATH can still
+# format and deploy.
+---
+- name: Check formatting across the work tree
+  hosts: control
+  gather_facts: false
+  tags: [format]
+  tasks:
+    - name: Format
+      ansible.builtin.include_role:
+        name: cicd
+        tasks_from: format
+        apply:
+          tags: [format]
+
+# This one is not in the default run, because it switches a live machine. The
+# role's default arguments are the ones that change nothing, so the two guards
+# work independently. Reaching this play is not the same as switching. See
+# roles/cicd/meta/argument_specs.yml.
+- name: Deploy this machine through the fleet's gated switch
+  hosts: control
+  gather_facts: false
+  tags: [never, deploy]
+  tasks:
+    - name: Deploy
+      ansible.builtin.include_role:
+        name: cicd
+        tasks_from: deploy
+        apply:
+          tags: [deploy]

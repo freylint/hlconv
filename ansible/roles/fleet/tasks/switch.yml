@@ -1,0 +1,112 @@
+# One host, one switch. NixOS activation is atomic, so exactly one command here
+# changes a system.
+#
+# This is also the repo's only definition of "deploy this machine". deploy.sh
+# calls this operation instead of carrying a second copy of the steps.
+# tasks/main.yml says why two copies cannot both be true. deploy.sh kept only
+# what has to happen *before* Nix evaluates anything, which is staging the
+# flake's tracked paths. tasks/check.yml stages before it evaluates for the
+# same reason.
+- name: Record the current generation
+  ansible.builtin.command:
+    cmd: readlink -f /run/current-system
+  register: gen_before
+  changed_when: false
+  check_mode: false
+
+# Build before switching, so a failed compile is not a half-deployed fleet.
+- name: Build the system closure
+  ansible.builtin.command:
+    cmd: nix build --no-link "{{ flake_ref }}#nixosConfigurations.{{ nix_attr }}.config.system.build.toplevel"
+  delegate_to: localhost
+  become: false
+  changed_when: false
+  # This is pure, and it creates nothing a later switch would not create
+  # anyway. So it runs under --check, where proving the closure builds is most
+  # of what a check run is worth.
+  check_mode: false
+
+# This runs for --check, where it is the whole operation, and for a deploy with
+# somebody watching, where it is what the operator is about to approve.
+# Ansible's default output shows neither, so the task registers the diff and
+# prints it. Otherwise the operator gets a prompt plus a diff nobody can read,
+# which protects nothing. dry-activate reports on stderr, so both streams get
+# printed.
+- name: Show what would change
+  ansible.builtin.command:
+    cmd: nixos-rebuild dry-activate --flake "{{ flake_ref }}#{{ nix_attr }}"
+  become: true
+  changed_when: false
+  # Without this, the one task that exists *for* check mode was the one check
+  # mode skipped. `--check` printed nothing and reported success.
+  check_mode: false
+  register: dry
+  when: ansible_check_mode or (fleet_switch_confirm | default(false) | bool)
+
+- name: What would change
+  ansible.builtin.debug:
+    msg: >-
+      {{ (dry.stdout_lines | default([])) + (dry.stderr_lines | default([]))
+         | reject('equalto', '') | list
+         or ['nothing to activate'] }}
+  when: dry is not skipped
+
+# Opt-in, and off for a fleet deploy on purpose. `serial: 1` plus the health
+# gate is what makes an unattended fleet run safe, and one prompt per host means
+# an operator sits through N prompts, which is how a confirmation stops being
+# read. deploy.sh turns it on, because one machine with somebody sitting at it
+# is the case where a person *can* read the diff.
+- name: Confirm the switch
+  ansible.builtin.pause:
+    prompt: "Switch {{ nix_attr }} to it? [y/N]"
+  register: confirm
+  delegate_to: localhost
+  when:
+    - fleet_switch_confirm | default(false) | bool
+    - not ansible_check_mode
+
+# This is guarded on the same two conditions as the pause. Putting them inside
+# `that:` instead would leave the assert running when no confirmation was asked
+# for, and then it has to say something about a prompt that never happened.
+# Under --check, where nothing switches, "nixos: switching" is exactly that kind
+# of lie.
+- name: Abort unless confirmed
+  ansible.builtin.assert:
+    that: (confirm.user_input | default('') | lower) is match('y')
+    # `pause` reads nothing when stdin is not a terminal. It returns an empty
+    # user_input instead of waiting, so a piped run or a CI run lands here.
+    # Failing is the right direction, but the message has to say why. An empty
+    # answer and a typed "n" give the same verdict and are very different
+    # mistakes.
+    fail_msg: >-
+      aborted; {{ nix_attr }} was not activated
+      {{ "(no answer: stdin is not a terminal. Use deploy -y, or pass
+      fleet_switch_confirm=false, for a run with nobody watching)"
+         if (confirm.user_input | default('')) == '' else "" }}
+    success_msg: "{{ nix_attr }}: confirmed, switching"
+  when:
+    - fleet_switch_confirm | default(false) | bool
+    - not ansible_check_mode
+
+- name: Switch
+  ansible.builtin.command:
+    cmd: nixos-rebuild switch --flake "{{ flake_ref }}#{{ nix_attr }}"
+  become: true
+  when: not ansible_check_mode
+  changed_when: false        # decided below, from the closure, not from stderr
+
+- name: Record the new generation
+  ansible.builtin.command:
+    cmd: readlink -f /run/current-system
+  register: gen_after
+  changed_when: false
+  check_mode: false
+  when: not ansible_check_mode
+
+# A switch that lands on an identical toplevel is not a change. Comparing the
+# generation link is honest. Reading stderr is not.
+- name: Report whether the closure actually changed
+  ansible.builtin.debug:
+    msg: "{{ nix_attr }}: {{ 'changed' if gen_before.stdout != gen_after.stdout else 'already current' }}"
+  changed_when: gen_before.stdout != gen_after.stdout
+  when: not ansible_check_mode

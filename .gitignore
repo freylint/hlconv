@@ -1,0 +1,5 @@
+# nixos-rebuild build / nix build output symlink
+/result
+
+# Claude Code local session state and settings
+/.claude/

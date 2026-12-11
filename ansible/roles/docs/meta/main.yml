@@ -1,0 +1,13 @@
+# Ansible role metadata. The Nix and graph declaration lives in ./nix.yml,
+# because Ansible checks this file against a CLOSED schema and refuses an
+# unknown top-level key:
+#   ERROR! Unexpected key in role meta: nix
+# That breaks ansible-playbook outright, even --syntax-check. It is the whole
+# reason ./nix.yml is a second file instead of a key here.
+#
+# No dependencies, on purpose, and not for want of a candidate. This role
+# describes the CHECKOUT, so `cicd` is the role it most resembles. A
+# `dependencies: [cicd]` edge would pull that role's tasks into this role's
+# run, under this role's tag rules, and one of those tasks switches a live
+# machine. A listing that only reads must not be able to reach a switch.
+dependencies: []

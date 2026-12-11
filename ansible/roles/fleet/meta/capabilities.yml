@@ -1,0 +1,156 @@
+# The capability bus: names, tiers, descriptions, and the bodies.
+#
+# The bus used to live in two files, this one for the plain data and a Nix file
+# for the `apply` bodies. Each body is a Nix *function* of whatever it grants
+# to, and a function cannot be written into YAML. It is one file now. A body is
+# carried as `config:`, a Nix snippet. That is text, which YAML holds fine, and
+# ../../../compile_manifest.py pastes it word for word into the generated
+# composer, ../files/composed.nix, where it is applied to the requesters the
+# compiler worked out. Nothing parses the snippet on the way through. Nix is
+# still the only thing that reads it as Nix.
+#
+# ./nix.yml already set the pattern for a file in meta/ that Ansible does not
+# read. Ansible checks meta/main.yml against a closed schema, so graph metadata
+# has to live in its own file.
+#
+# A `config:` snippet is a function of `{requesters, accounts, ...}`:
+#
+#   requesters  what asked: an account name, or a feature name when a feature
+#               declared the requirement
+#   accounts    who it is for: the account itself for an account request, and
+#               for a feature request, the accounts that turned that feature on
+#
+# There are two arguments because a capability sometimes has to act per person.
+# `graphics_32bit` is a machine-wide switch and ignores both. `gamemode` has to
+# put the right people in a group, and the feature that asks is not a person.
+# `lib` is in scope. Nothing else is, on purpose: a grant comes from its
+# requesters and from nothing else.
+#
+# Here are the three tangles this replaced. ../files/systems/base.nix set
+# hardware.graphics.enable32Bit, because the per-user gaming module that needed
+# it could not. ../files/users/gen.nix granted its own account passwordless
+# root, which is tier-1 privilege policy written in a tier-4 file. And
+# ../files/users/gen.nix set linger = true for a service that was later
+# deleted, so the grant outlived its only user with nothing able to notice.
+#
+# All three are requests now, and a request with no requester turns into
+# nothing. Deleting the last user of a capability removes the grant, with no
+# edit anywhere else. That is the failure, probe E6, that only this design out
+# of the five tested made impossible.
+#
+# The cost is on purpose. A one-off system setting that a feature needs goes in
+# this file, not in a module. In exchange, the whole of the fleet's privilege
+# surface can be read here: what exists, which tier may grant it, what it is
+# for, and what granting it turns into.
+capabilities:
+  graphics_32bit:
+    tier: 1
+    description: 32-bit graphics drivers, for the 32-bit Steam client and most games
+    config: |
+      _: {hardware.graphics.enable32Bit = true;}
+
+  sudo_nopasswd:
+    tier: 1
+    description: passwordless sudo, for the accounts that requested it
+    config: |
+      {requesters, ...}: {
+        security.sudo.extraRules = [
+          {
+            users = lib.sort (a: b: a < b) requesters;
+            commands = [
+              {
+                command = "ALL";
+                options = ["NOPASSWD"];
+              }
+            ];
+          }
+        ];
+      }
+
+  linger:
+    tier: 3
+    description: keep this account's systemd user units running without a login session
+    # This uses `accounts`, not `requesters`, because a feature cannot linger.
+    # It used to say `requesters`, and that worked only while every request came
+    # from an account, where the asker and the subject are the same name. The
+    # feature that asks is `openclaw`, whose whole point is a user unit that
+    # outlives the login session. With `requesters` it would expand to
+    # `users.users.openclaw.linger = true`, inventing an account out of a
+    # feature name.
+    config: |
+      {accounts, ...}:
+        lib.mkMerge (map (u: {users.users.${u}.linger = true;}) accounts)
+
+  gamemode:
+    tier: 1
+    description: the GameMode daemon, plus group membership for who asked
+    # Two things here are things no home-manager module can declare: a setcap
+    # wrapper on gamemoded with its polkit action, and the `gamemode` group.
+    # Being in that group is what makes
+    # programs.gamemode.settings.general.desiredgov actually take effect.
+    # gamemoded reaches its cpugovctl helper through pkexec, and the rule that
+    # allows that keys on the group.
+    #
+    # Here is the pair that broke before the move. ../files/systems/base.nix
+    # enabled the daemon, ../files/users/gen.nix listed the group, and nothing
+    # tied the two together. A host with the daemon and an empty group runs
+    # every game in powersave, logs "Failed to update cpu governor policy", and
+    # says so nowhere but the journal.
+    #
+    # This uses `accounts`, not `requesters`, because the request comes from
+    # the gaming feature, and a feature cannot be in a group.
+    config: |
+      {accounts, ...}:
+        lib.mkMerge (
+          [{programs.gamemode.enable = true;}]
+          ++ map (u: {users.users.${u}.extraGroups = ["gamemode"];}) accounts
+        )
+
+  autologin:
+    tier: 1
+    description: SDDM autologin, but only if this account logged in last
+    # One account only. The generated drop-in names a single user, so two
+    # requesters would quietly mean "whichever one sorts first". That used to
+    # be a NixOS `assertions` entry inside this body. It is a compile-time
+    # error in ../../../compile_manifest.py now, which is strictly earlier. The
+    # compiler knows the requesters, so a second one fails the gate instead of
+    # the rebuild. This does not change the derivation, because an assertion
+    # that passes never reached it.
+    config: |
+      {requesters, ...}: {
+        services.fleet.autologinUser = lib.head (lib.sort (a: b: a < b) requesters);
+      }
+
+  networkmanager:
+    tier: 1
+    description: membership of the networkmanager group, for the accounts whose features drive NetworkManager
+    # This is the `gamemode` case again, for the same reason. A group is the
+    # only thing that makes the daemon answer, and no home-manager module can
+    # join one. NetworkManager's polkit rule comes down to one condition:
+    # `subject.isInGroup("networkmanager") && action.id.indexOf(
+    # "org.freedesktop.NetworkManager.") == 0` returns YES, and nothing else in
+    # that rule does (see nixpkgs
+    # nixos/modules/services/networking/networkmanager.nix). So an account
+    # outside the group gets a password prompt for every connect. On
+    # ../files/users/media.nix, whose `hashedPassword` is the empty string,
+    # that prompt cannot be answered at all.
+    #
+    # This capability grants only the group membership, not
+    # `networking.networkmanager.enable`. The daemon is plain tier 1, set in
+    # ../files/systems/base.nix, because every account on a desktop needs a
+    # network. So the two cannot clash.
+    #
+    # This uses `accounts`, not `requesters`, because the request comes from
+    # the `vpn` feature, and a feature cannot be in a group.
+    #
+    # ../files/users/gen.nix lists this group itself, and keeps it. gen manages
+    # this machine's networks whether or not it runs a VPN, so that membership
+    # must not come and go with a feature. The overlap does nothing. A group's
+    # member list is worked out with `elem` over each account's extraGroups
+    # (see nixpkgs nixos/modules/config/users-groups.nix), so naming it twice
+    # does not add anybody twice.
+    config: |
+      {accounts, ...}:
+        lib.mkMerge (
+          map (u: {users.users.${u}.extraGroups = ["networkmanager"];}) accounts
+        )

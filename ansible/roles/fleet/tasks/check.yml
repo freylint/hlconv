@@ -1,0 +1,146 @@
+# The gate for the whole fleet. It runs once, on the control node, before any
+# host is touched, and nothing here connects to a target.
+#
+# Every read-only task below carries a `check_mode` override. Ansible skips
+# `command` under --check, and that makes a gate built out of reads blind
+# rather than careful. The module returns no stdout, and the next task then
+# tried to use it:
+#
+#   fleet: The filter plugin 'ansible.builtin.from_json' failed:
+#          Expecting value: line 1 column 1 (char 0)
+#
+# So `ansible-playbook --check` failed inside the gate and never reached a host
+# at all. A read has nothing to dry-run. The one task that does change
+# something, the `git add` that writes the index, is left subject to --check on
+# purpose, so a check run still touches nothing.
+#
+# Ansible composes this fleet's flake. flake.nix is rendered from
+# ../templates/flake.nix.j2 and `fleet_units` in
+# ../../../inventory/hosts.yml, rather than kept up by hand. The order matters.
+# A git flakeref reads only tracked files, so the render has to land before the
+# `git add` below. Otherwise the gate stages, evaluates and deploys the previous
+# render and reports success, which is the quiet-swap failure this gate exists
+# to stop.
+#
+# A render writes a file, so it gets no `check_mode: false`.
+- name: Render the flake Ansible composes for this fleet
+  ansible.builtin.template:
+    src: flake.nix.j2
+    dest: "{{ flake_dir }}/flake.nix"
+    mode: "0644"
+  tags: [check]
+
+# The composer itself, which is the other half of what Ansible composes, and
+# the bigger half. The compiler reads the inventory's group_vars and host_vars,
+# meaning all.yml's `fleet_policy` and one host_vars/<host>.yml per host, plus
+# this role's own meta/capabilities.yml and meta/units.yml. It works out the
+# whole composition, which is each host's module list, in order, with the
+# capability bus spread over the requesters each grant came from. Then it writes
+# ../files/composed.nix, which the root flake imports. That file is generated,
+# not kept up by hand.
+#
+# It sits here, before the `git add` below, for the same reason the render does.
+# A git flakeref reads only tracked files, so compiling after staging would
+# stage and evaluate the previous composer and report success. Nix cannot see
+# that failure, because a composer compiled from the previous fleet is valid
+# Nix: it evaluates cleanly and describes the wrong machine. check_graph.py's
+# check (17) catches a stale composer sitting in the tree. This task is what
+# keeps the tree from having one.
+#
+# Like the render, it writes a file, so it gets no `check_mode: false`. A
+# --check run still touches nothing.
+#
+# There is no `changed_when: false` here. The compiler rewrites the composer
+# every time, and its output cannot tell a real rewrite from a no-op. So
+# Ansible's default, "changed", over-reports, which is better than claiming
+# "unchanged" about the very file the evaluation below reads. Over-reporting a
+# gate step is just noise. Under-reporting it is the quiet swap this ordering
+# exists to stop.
+- name: Compile the fleet's authored data into the composer Nix reads
+  ansible.builtin.command:
+    cmd: python3 {{ (playbook_dir ~ "/compile_manifest.py") | quote }} {{ repo_dir | quote }}
+    chdir: "{{ repo_dir }}"
+  register: fleet_composer
+  tags: [check]
+
+# This stages from the repo root, not from the flake, because a git flake reads
+# its source from the work tree it sits inside.
+#
+# It used to stage .gitmodules alongside the flake. That file lived at the top
+# rather than inside the flake, and it was what made pkg/'s submodule visible
+# at all. There is no submodule and no .gitmodules now.
+#
+# Stage the flake's directory, not a list of what is inside it. The listed
+# version (flake.nix flake.lock fleet system users pkg) was a second list to
+# keep in step, and forgetting an entry is the same quiet failure as above. A
+# directory cannot leave out a subdirectory whose name it never has to know.
+- name: Stage tracked paths (a git flake only reads tracked files)
+  ansible.builtin.command:
+    cmd: git add -- {{ flake_subdir | quote }}
+    chdir: "{{ repo_dir }}"
+  changed_when: false
+  failed_when: false        # not every checkout is a git repo
+  tags: [check]
+
+# Use `fleet-check`, the packaged checker, rather than a loose interpreter.
+#
+# This task used to guess at a python that can import PyYAML, and both guesses
+# were wrong somewhere. A bare `python3` takes whatever comes first on PATH. And
+# `ansible_playbook_python` is nixpkgs' *unwrapped* python3, while ansible-core
+# gets PyYAML from a PYTHONPATH its own wrapper sets, which a child process does
+# not inherit. Through `nix run .#fleet`, the entry point the scoring found to
+# be the only one that needs nothing installed first, both guesses landed on an
+# interpreter with no PyYAML:
+#
+#   check_graph: this needs PyYAML to read role metadata.
+#
+# So the fleet's own gate was the one thing that entry point could not run.
+# `fleet-check` is a flake package (see flake.nix, fleetCheck) that carries its
+# own interpreter, and it is the same program the dev shell offers rather than a
+# second way to run the checker.
+#
+# This uses `shell` with a fallback rather than `command`, because a checkout
+# driven by a system ansible has no Nix packages on PATH. The fallback is the
+# old behaviour, and it is reached only where it is the only option.
+- name: Graph checks across the Ansible/Nix boundary
+  ansible.builtin.shell:
+    cmd: >-
+      if command -v fleet-check >/dev/null 2>&1; then
+        exec fleet-check {{ repo_dir | quote }}
+      else
+        exec python3 {{ (playbook_dir ~ "/check_graph.py") | quote }} {{ repo_dir | quote }}
+      fi
+  changed_when: false
+  check_mode: false
+  tags: [check]
+
+# One evaluation per host proves that host composes, and it is cheaper than
+# finding out on host 47 of 100. Nix is lazy, so asking host by host also means
+# one broken host does not hide the state of the rest. Measured.
+#
+# The next task turns the fleet into data, so the operations below do not
+# evaluate Nix again per task and do not repeat the host specs in YAML.
+- name: Read the fleet's own description of itself
+  ansible.builtin.command:
+    cmd: nix eval --json "{{ flake_ref }}#fleetExport"
+  register: fleet_export
+  changed_when: false
+  check_mode: false
+  tags: [check, always]
+
+- name: Publish it as facts
+  ansible.builtin.set_fact:
+    fleet: "{{ fleet_export.stdout | from_json }}"
+  tags: [check, always]
+
+- name: Evaluate every host's system closure
+  ansible.builtin.command:
+    cmd: >-
+      nix eval --raw
+      "{{ flake_ref }}#nixosConfigurations.{{ item }}.config.system.build.toplevel.drvPath"
+  loop: "{{ groups['all'] | difference(groups['control'] | default([])) }}"
+  loop_control:
+    label: "{{ item }}"
+  changed_when: false
+  check_mode: false
+  tags: [check]

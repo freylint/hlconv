@@ -1,0 +1,12 @@
+# The role's default entry point. There is no default sequence here, on
+# purpose. It would be a second copy of the playbook's, and the two could
+# disagree about what deploying a host means.
+#
+# Every operation is a task file next to this one, reached by name. `fleet ops`
+# lists them FROM THE DIRECTORY, which is why no script holds a list of
+# them.
+- name: This role is entered by operation
+  ansible.builtin.fail:
+    msg: >-
+      the fleet role has no default operation. Run `fleet deploy`, or enter it
+      by name with tasks_from: (check, secrets, switch, health, install).

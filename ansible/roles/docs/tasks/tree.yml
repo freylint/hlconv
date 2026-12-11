@@ -1,0 +1,61 @@
+# Print the workspace as a plain-text file tree.
+#
+# `tree` draws it and `git ls-files` feeds it. They are piped together here
+# instead of wrapped in a script of their own. This role used to have such a
+# script, in a files/ directory it no longer has. It went because one pipe is
+# too little logic to justify a file, a shebang and a second argument parser
+# standing between the operator and the two commands that actually run.
+# ../meta/nix.yml records where that leaves this role next to ../../cicd, which
+# keeps its scripts.
+#
+# The listing comes from tracked content, not from walking directories. The
+# reason used to be a ratio: this repo had 81 tracked entries, while
+# ../../fleet/files/pkg/deadlock-mod-manager alone held 5246 files on disk. That
+# directory was a copied submodule, so git reported all of it as one gitlink
+# entry, and a bare `tree` would have buried the repo it was asked to show.
+# That submodule is gone, so the ratio argument is gone with it.
+#
+# The smaller reason outlived it: the ignore rules come along with the listing.
+# .gitignore leaves out /.claude/, so the sibling worktree checkouts under
+# .claude/worktrees/ stay out, and so does the untracked `result` build
+# symlink. Nothing here repeats an exclude list git already holds.
+#
+# `-a` is needed. git tracks dotfiles (.gitignore, .agents/), and `tree` hides
+# those by default, so without it the drawing and the count would quietly
+# disagree with `git ls-files`.
+#
+# So this task needs `tree` on the PATH Ansible inherits, which means running
+# the playbook from inside the dev shell. ../../fleet/files/flake.nix pins the
+# binary in `devTools`, and no host in this fleet installs it any other way.
+# ../../../../AGENTS.md states the rule for agents.
+- name: Render the workspace as a file tree
+  ansible.builtin.command:
+    # Use argv, because `cmd` takes a string and turns a whole list into one.
+    # Measured on the role next door as
+    #   No such file or directory: b'[/.../files/format.sh,'
+    # which looks like a missing script and is really a quoting bug.
+    #
+    # `bash -c` because this is a pipe, and `command` runs one program with no
+    # shell, so without it the `|` would reach tree as a filename. `shell:`
+    # would paste docs_tree_args into a string and turn every element into a
+    # quoting hazard. Here they arrive as real positional arguments, and "$@"
+    # puts them after tree's own two flags. The `--` is what makes $0 the
+    # placeholder instead of the first user argument.
+    argv: >-
+      {{ ['bash', '-c', 'git ls-files | tree --fromfile -a "$@"', '--']
+         + docs_tree_args }}
+    chdir: "{{ repo_dir }}"
+  register: docs_tree
+  # Flatly false, not a test on the arguments. No form of this operation
+  # writes anything, so no argument could make it a change.
+  # ../../cicd/tasks/format.yml has to test for `-c`. This does not.
+  changed_when: false
+  tags: [tree]
+
+- name: Report
+  ansible.builtin.debug:
+    # Both streams. The tree goes to stdout and tree's own errors go to
+    # stderr, and stdout_lines on its own reported `[]` for a run that had in
+    # fact printed its result.
+    msg: "{{ docs_tree.stdout_lines + docs_tree.stderr_lines }}"
+  tags: [tree]

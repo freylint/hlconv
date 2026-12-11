@@ -1,0 +1,122 @@
+# The first install onto a machine that does not run this flake yet.
+#
+#   !! THIS WIPES THE TARGET DISK !!
+#
+# This is separate from `switch` because it can do far more damage. `switch`
+# activates a new generation on a running NixOS host. This one kexecs into an
+# installer and repartitions. Running it by accident on a live host destroys
+# that host, so all three ways in are deliberate. Its play is tagged `never`,
+# `fleet install` refuses to address the whole fleet without a host, and it
+# asks before destroying anything.
+#
+# It does not decide the partition layout. That comes from `fleet_host.disk` in
+# ../../../inventory/host_vars/<name>.yml, read through disko and evaluated
+# with the rest of the config. So `nix eval` can show you what it will do
+# before anything is destroyed. The role before this one generated a disk.nix
+# next to flake.nix, committed it, and copied it to the target. Nothing ever
+# imported it, so the layout it described never happened.
+#
+# `fleet_host_has_disk` and `fleet_host_disk_device` come from the gate's
+# `fleet` fact, through `| default(false)` and `| default('')`. That default
+# squashes two states that need different answers:
+#
+#   the gate ran, and this host really has no `disk`   -> the assert below
+#   the gate did not run, so the fact is undefined     -> ALSO used to be the
+#                                                         assert below, saying
+#                                                         the host declares no
+#                                                         disk
+#
+# The second one is a lie for a host whose spec does declare a disk, and it
+# sends the reader off to edit a file that is already right. The usual cause is
+# `--skip-tags check`, which is the documented way to skip the gate. That is
+# exactly when install must not guess.
+- name: The gate published the fleet's description of itself
+  ansible.builtin.assert:
+    that: hostvars['localhost'].fleet is defined
+    fail_msg: >-
+      the `fleet` fact is not set, so nothing here knows what {{ nix_attr }} is.
+      It is published by the gate (tasks/check.yml); the usual cause is
+      --skip-tags check. Install reads this host's `disk` through it, and
+      without it every host looks like one that declares none.
+    success_msg: "{{ nix_attr }}: read from the gate's fleet export"
+
+- name: This host declares a disk to install onto
+  ansible.builtin.assert:
+    that: fleet_host_has_disk | bool
+    fail_msg: >-
+      {{ nix_attr }} has no `disk` in
+      ansible/inventory/host_vars/{{ nix_attr }}.yml, so there is no
+      declarative layout to install. Add one under `fleet_host`, or install
+      this host by hand.
+    success_msg: "{{ nix_attr }} installs onto {{ fleet_host_disk_device }}"
+
+- name: Target is reachable and booted via UEFI
+  ansible.builtin.command:
+    cmd: test -d /sys/firmware/efi
+  changed_when: false
+  # This is a read, so it runs under --check too. Without that, it was the one
+  # guard a dry run of this operation quietly skipped. Measured:
+  # `fleet install <host> -- --check` printed `skipping` for it and moved on to
+  # the next assertion.
+  check_mode: false
+
+# nixos-anywhere kexecs into an installer, and that installer has to fit in
+# RAM.
+#
+# Use `ansible_facts['memtotal_mb']`, not the top-level `ansible_memtotal_mb`.
+# Handing facts out as bare variables is deprecated and goes away in
+# ansible-core 2.24. This run reported that twice:
+#
+#   [DEPRECATION WARNING]: INJECT_FACTS_AS_VARS default to `True` is deprecated
+#
+# This is the only gathered fact the fleet reads. The other `ansible_*` names
+# in these files, which are ansible_check_mode, ansible_run_tags,
+# ansible_host, ansible_user and ansible_playbook_python, are magic and
+# connection variables rather than gathered facts, so the change does not touch
+# them.
+- name: Target has enough memory to kexec an installer
+  ansible.builtin.assert:
+    that: ansible_facts['memtotal_mb'] | int >= 1500
+    fail_msg: >-
+      {{ inventory_hostname }} has {{ ansible_facts['memtotal_mb'] }} MiB;
+      kexec needs >= 1.5 GB
+
+- name: The disk this host names actually exists on this host
+  ansible.builtin.stat:
+    path: "{{ fleet_host_disk_device }}"
+  register: target_disk
+
+- name: Fail if it does not
+  ansible.builtin.assert:
+    that: target_disk.stat.exists
+    fail_msg: >-
+      {{ fleet_host_disk_device }} does not exist on {{ inventory_hostname }}.
+      A by-id path that is right for some other machine is the worst kind of
+      right there is.
+
+- name: Confirm destruction
+  ansible.builtin.pause:
+    prompt: |
+      ALL DATA ON {{ fleet_host_disk_device }} ({{ inventory_hostname }}) WILL BE DESTROYED.
+      Type 'wipe' to continue
+  register: confirm
+  when: not (fleet_install_assume_yes | default(false) | bool)
+  delegate_to: localhost
+
+- name: Abort unless confirmed
+  ansible.builtin.assert:
+    that: (fleet_install_assume_yes | default(false) | bool) or confirm.user_input == 'wipe'
+    fail_msg: aborted
+
+- name: Install with nixos-anywhere
+  ansible.builtin.command:
+    cmd: >-
+      nix run --inputs-from "{{ flake_dir }}" nixpkgs#nixos-anywhere --
+      --flake "{{ flake_ref }}#{{ nix_attr }}"
+      --target-host {{ ansible_user | default('root') }}@{{ ansible_host }}
+      {{ '--extra-files ' + fleet_install_extra_files if fleet_install_extra_files is defined else '' }}
+  delegate_to: localhost
+  become: false
+  # It reboots the target into the new system. Nothing about it can be run
+  # twice safely, and there is nothing to compare afterwards.
+  changed_when: true

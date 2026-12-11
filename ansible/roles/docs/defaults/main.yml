@@ -1,0 +1,13 @@
+# This is NOT a second copy of the `default:` key in
+# ../meta/argument_specs.yml. This is the thing that actually SETS the
+# variable. An argument spec checks and documents. It does not put a value into
+# the role's scope. So the spec keeps its `default:`, which is what
+# `ansible-doc -t role docs` prints, and the value lives here, where Ansible
+# reads it. Both carry it, on purpose. The measurement behind that rule, with
+# the error a spec-only default produces, is written down once, in
+# ../../cicd/defaults/main.yml.
+---
+# Empty is the honest default here, not an option being held back. Every form
+# of this operation only reads. `["-L", "2"]` limits the depth. See
+# ../meta/argument_specs.yml.
+docs_tree_args: []

@@ -1,0 +1,169 @@
+# One entry point per operation, with every option typed and described.
+#
+# Every option has to have a `description`. Without one,
+# `ansible-doc -t role fleet` refuses the ENTIRE FILE:
+#
+#   All (sub-)options and return values must have a 'description' field
+#
+# So the short form `flake_ref: {type: str, required: true}` still works at run
+# time, while QUIETLY destroying the findability this file exists for.
+# check_graph.py fails if any option here has no description.
+#
+# Required arguments stay per operation only because ../../../playbook.yml
+# reaches every entry point through `include_role` with an `apply:` block. A
+# static `import_role` makes Ansible check EVERY imported entry point's
+# arguments on EVERY run, which turns one operation's required argument into a
+# fleet-wide one. That was measured when the endpoint designs were scored.
+---
+argument_specs:
+  main:
+    short_description: No default operation -- this role is entered by name
+    options: {}
+
+  check:
+    short_description: Gate the fleet -- graph checks, then one evaluation per host
+    options:
+      flake_ref:
+        type: str
+        required: true
+        description: >-
+          The flakeref every evaluation goes through. It is the flake's path
+          with no scheme and no query, so Nix walks up to the git root and
+          works out `dir=` itself, and the source is the whole tracked tree. It
+          used to carry ?submodules=1, for a submodule under pkg/ that is
+          gone.
+      repo_dir:
+        type: str
+        required: true
+        description: >-
+          The git work tree, which is NOT the flake. The flake lives below it.
+          The graph checker needs this one, because it checks the Ansible side
+          and the Nix side against each other. `git add` needs it too, because
+          the paths it stages span both.
+      flake_subdir:
+        type: str
+        required: true
+        description: >-
+          Where the flake sits inside the work tree, relative to repo_dir. This
+          is the one place it is declared, and check_graph.py fails if it
+          disagrees with the tracked flake.nix whose directory HOLDS all the
+          others. The rule is nesting, not being the only one: EIGHT are
+          tracked outside lab/, this one plus the seven features, and each
+          feature is its own flake nested under it.
+      flake_dir:
+        type: str
+        required: true
+        description: >-
+          The flake's own directory, which is repo_dir plus flake_subdir. This
+          is where the rendered flake.nix is written. The evaluations go
+          through flake_ref, which is this same path.
+      fleet_units:
+        type: list
+        elements: dict
+        required: true
+        description: >-
+          The per-unit flake inputs the root flake.nix is rendered with, written
+          out as `input` and `path` pairs. templates/flake.nix.j2 turns them
+          into flake.nix's input list. There is one per FEATURE, seven in all.
+          Systems and roles are not inputs any more, because each is a plain
+          .nix file the generated composed.nix imports by path. Nix cannot glob
+          flake inputs, so this is the one place a feature is named as an
+          input, and NOTHING cross-checks the list now. compile_manifest.py
+          checks meta/units.yml against what is on disk and never reads this
+          list, so keeping the two in step is a hand job, and a unit named here
+          with no directory is a plain Nix evaluation error. Keep it COMPLETE
+          and fleet-wide: cutting it down per host would rewrite the one
+          tracked flake.lock on every deploy. Measured.
+
+  secrets:
+    short_description: Place the initial password hash on a host, as a file
+    options:
+      hash_path:
+        type: str
+        required: true
+        description: >-
+          The path the config reads the hash back from. It has to match
+          users.users.<primary_user>.hashedPasswordFile, and the operation
+          checks that it does.
+      initial_password_hash:
+        type: str
+        required: true
+        description: >-
+          The output of mkpasswd. It reaches the host as a file, and the flake
+          names it only by path, never as a value, which would put it in
+          /nix/store. Give it from an encrypted file, not on the command line:
+          `-e @secrets.yml --vault-password-file <file>`, or
+          --ask-vault-pass. You need both halves. With a really
+          vault-encrypted file and no password source, ansible exits 1 saying
+          it cannot parse the *inventory*, which is neither encrypted nor at
+          fault. A bare `-e initial_password_hash=...` is printed back by
+          ansible itself at -vvvv, as `extra_vars: (...)`, and it also sits in
+          the process table and the shell history. `no_log` on the task that
+          writes it is doing its job, since the value never shows up in a task
+          result, but it cannot protect a value the command line has already
+          handed out.
+      primary_user:
+        type: str
+        default: gen
+        description: The account whose hashedPasswordFile is checked against
+          hash_path.
+
+  switch:
+    short_description: Build, then activate one host's closure
+    options:
+      flake_ref:
+        type: str
+        required: true
+        description: The flakeref every evaluation goes through.
+      nix_attr:
+        type: str
+        required: true
+        description: The nixosConfigurations attribute this host is.
+      fleet_switch_confirm:
+        type: bool
+        default: false
+        description: >-
+          Print the dry-activate diff and ask before activating. It is off for
+          a fleet run on purpose. serial: 1 plus the health gate is what makes
+          an unattended deploy safe, and one prompt per host is how a
+          confirmation stops being read. roles/cicd/files/deploy.sh sets it,
+          because one machine with somebody sitting at it is the case where the
+          diff actually gets read.
+
+  health:
+    short_description: Post-switch gate -- systemd on one host
+    options: {}
+
+  install:
+    short_description: First install onto a blank machine (WIPES ITS DISK)
+    options:
+      flake_ref:
+        type: str
+        required: true
+        description: The flakeref every evaluation goes through.
+      nix_attr:
+        type: str
+        required: true
+        description: The nixosConfigurations attribute to install.
+      fleet_host_has_disk:
+        type: bool
+        required: true
+        description: >-
+          Whether `fleet_host.disk` in
+          ansible/inventory/host_vars/<name>.yml declares a layout. It is read
+          from the fleet's own export, not written again in YAML.
+      fleet_host_disk_device:
+        type: str
+        required: true
+        description: The by-id device path that layout names.
+      fleet_install_assume_yes:
+        type: bool
+        default: false
+        description: >-
+          Skip the confirmation question. Use this only for runs with nobody
+          watching. This operation destroys the target's data.
+      fleet_install_extra_files:
+        type: str
+        description: >-
+          A directory handed to nixos-anywhere --extra-files, for files that
+          have to exist on the target before its first boot.

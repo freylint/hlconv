@@ -1,0 +1,241 @@
+{
+  "nodes": {
+    "claude-desktop": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1790632875,
+        "narHash": "sha256-ovY0ssXI4mfcLMa/bS5azndpke3qa0QOOxJgmj7sAXw=",
+        "owner": "poeck",
+        "repo": "claude-desktop-nix-flake",
+        "rev": "55ba585546fe222bf18f391a98c1ee60f79684d2",
+        "type": "github"
+      },
+      "original": {
+        "owner": "poeck",
+        "repo": "claude-desktop-nix-flake",
+        "type": "github"
+      }
+    },
+    "disko": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1795168368,
+        "narHash": "sha256-D35n2Q2v1KrlF9LS/pFl8Z3EBMJW6qvPw5q4HMbXXLg=",
+        "owner": "nix-community",
+        "repo": "disko",
+        "rev": "44761d4f745b95e037458a0e57133c5700c8e320",
+        "type": "github"
+      },
+      "original": {
+        "owner": "nix-community",
+        "repo": "disko",
+        "type": "github"
+      }
+    },
+    "feature-ai": {
+      "locked": {
+        "path": "./features/ai",
+        "type": "path"
+      },
+      "original": {
+        "path": "./features/ai",
+        "type": "path"
+      },
+      "parent": []
+    },
+    "feature-claude-code": {
+      "locked": {
+        "path": "./features/claude-code",
+        "type": "path"
+      },
+      "original": {
+        "path": "./features/claude-code",
+        "type": "path"
+      },
+      "parent": []
+    },
+    "feature-communications": {
+      "locked": {
+        "path": "./features/communications",
+        "type": "path"
+      },
+      "original": {
+        "path": "./features/communications",
+        "type": "path"
+      },
+      "parent": []
+    },
+    "feature-dev": {
+      "locked": {
+        "path": "./features/dev",
+        "type": "path"
+      },
+      "original": {
+        "path": "./features/dev",
+        "type": "path"
+      },
+      "parent": []
+    },
+    "feature-gaming": {
+      "locked": {
+        "path": "./features/gaming",
+        "type": "path"
+      },
+      "original": {
+        "path": "./features/gaming",
+        "type": "path"
+      },
+      "parent": []
+    },
+    "feature-nvf": {
+      "locked": {
+        "path": "./features/nvf",
+        "type": "path"
+      },
+      "original": {
+        "path": "./features/nvf",
+        "type": "path"
+      },
+      "parent": []
+    },
+    "feature-openclaw": {
+      "locked": {
+        "path": "./features/openclaw",
+        "type": "path"
+      },
+      "original": {
+        "path": "./features/openclaw",
+        "type": "path"
+      },
+      "parent": []
+    },
+    "feature-vpn": {
+      "locked": {
+        "path": "./features/vpn",
+        "type": "path"
+      },
+      "original": {
+        "path": "./features/vpn",
+        "type": "path"
+      },
+      "parent": []
+    },
+    "flake-compat": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1777699697,
+        "narHash": "sha256-Eg9b/rq/ECYwNwEXs5i9wHyhxNI0JrYx2srdI2uZMaQ=",
+        "ref": "refs/heads/main",
+        "rev": "382052b74656a369c5408822af3f2501e9b1af81",
+        "revCount": 94,
+        "type": "git",
+        "url": "https://git.lix.systems/lix-project/flake-compat.git"
+      },
+      "original": {
+        "type": "git",
+        "url": "https://git.lix.systems/lix-project/flake-compat.git"
+      }
+    },
+    "home-manager": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1795325060,
+        "narHash": "sha256-XYoMPsqRFZ6jOaYI1KAAu8fzqif4tkCX8mhEKrViDXQ=",
+        "owner": "nix-community",
+        "repo": "home-manager",
+        "rev": "6480d7d8533b88c78cc6dcda395ab89cd546e450",
+        "type": "github"
+      },
+      "original": {
+        "owner": "nix-community",
+        "ref": "release-26.05",
+        "repo": "home-manager",
+        "type": "github"
+      }
+    },
+    "mnw": {
+      "locked": {
+        "lastModified": 1784154424,
+        "narHash": "sha256-HRn4O1X2ShYtbq5Egji72/aemyc2cIQicjRZD9hBqM8=",
+        "owner": "Gerg-L",
+        "repo": "mnw",
+        "rev": "0151d9fa87992cbeb67c86616fb9170dcec830b6",
+        "type": "github"
+      },
+      "original": {
+        "owner": "Gerg-L",
+        "repo": "mnw",
+        "type": "github"
+      }
+    },
+    "nixpkgs": {
+      "locked": {
+        "lastModified": 1796369363,
+        "narHash": "sha256-ZFSdGT2a6iMRkmZY7tVc6Tuxuh2+udijk/COzwU+9Uo=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "64ac961a07ffd23b52f06ae9f6e6fc84dad7906e",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "ref": "nixos-26.05",
+        "repo": "nixpkgs",
+        "type": "github"
+      }
+    },
+    "nvf": {
+      "inputs": {
+        "flake-compat": "flake-compat",
+        "mnw": "mnw",
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1794941510,
+        "narHash": "sha256-iZtLZ2bh2F1dvxiYYQNhXZTy7c2Lw9DpkD+Laq/pcog=",
+        "owner": "notashelf",
+        "repo": "nvf",
+        "rev": "f6a21f9c22e9ddf9cf88f9faf31d82985058ba14",
+        "type": "github"
+      },
+      "original": {
+        "owner": "notashelf",
+        "repo": "nvf",
+        "type": "github"
+      }
+    },
+    "root": {
+      "inputs": {
+        "claude-desktop": "claude-desktop",
+        "disko": "disko",
+        "feature-ai": "feature-ai",
+        "feature-claude-code": "feature-claude-code",
+        "feature-communications": "feature-communications",
+        "feature-dev": "feature-dev",
+        "feature-gaming": "feature-gaming",
+        "feature-nvf": "feature-nvf",
+        "feature-openclaw": "feature-openclaw",
+        "feature-vpn": "feature-vpn",
+        "home-manager": "home-manager",
+        "nixpkgs": "nixpkgs",
+        "nvf": "nvf"
+      }
+    }
+  },
+  "root": "root",
+  "version": 7
+}

@@ -1,0 +1,32 @@
+# Format, or check the formatting of, every Nix and shell file in the work tree.
+#
+# This runs ../files/format.sh rather than saying the same thing again. The
+# script finds the files from git. It pins its formatters with --inputs-from the
+# fleet's flake, so the version that formats here is the version the flake pins.
+# A `command: alejandra` in this file could not promise that.
+#
+# `chdir` is the repo root, not the role. format.sh finds the work tree with
+# `git rev-parse --show-toplevel`, and falls back to its own location. Both work
+# from anywhere, but running it at the root keeps its output readable.
+- name: Format the work tree
+  ansible.builtin.command:
+    # Use argv here. `cmd` takes a string, so it turns a whole list into one.
+    # Measured as
+    #   No such file or directory: b'[/.../files/format.sh,'
+    # That looks like a missing script and is really a quoting bug.
+    argv: "{{ [role_path ~ '/files/format.sh'] + cicd_format_args }}"
+    chdir: "{{ repo_dir }}"
+  register: cicd_format
+  # The script's own exit status is the answer. 0 means formatted or already
+  # clean. Non-zero means unformatted, with -c, or a tool that could not start.
+  # Nothing here reads anything more into it.
+  changed_when: "'-c' not in cicd_format_args"
+  tags: [format]
+
+- name: Report
+  ansible.builtin.debug:
+    # Both streams. Banners go to stderr and the real output goes to stdout,
+    # so stdout_lines on its own reported `[]` for a run that had in fact
+    # printed its result.
+    msg: "{{ cicd_format.stdout_lines + cicd_format.stderr_lines }}"
+  tags: [format]

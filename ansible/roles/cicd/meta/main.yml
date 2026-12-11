@@ -1,0 +1,13 @@
+# Ansible role metadata. The Nix and graph declaration lives in ./nix.yml,
+# because Ansible checks this file against a CLOSED schema and refuses an
+# unknown top-level key:
+#   ERROR! Unexpected key in role meta: nix
+# That breaks ansible-playbook outright, even --syntax-check.
+#
+# There is no dependency on `fleet`, on purpose. `deploy` drives the fleet by
+# running the fleet's own CLI, which re-enters ../../../playbook.yml with its
+# gate in front. A `dependencies: [fleet]` edge would instead pull the fleet
+# role's tasks into this role's run. That is a SECOND PATH TO A SWITCH, with
+# different tag rules, which is exactly the half-wired command the graph checks
+# reject.
+dependencies: []

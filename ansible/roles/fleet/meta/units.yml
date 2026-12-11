@@ -1,0 +1,185 @@
+# THE UNIT METADATA, the YAML half. This is the plain data each unit under
+# ../files/{features,systems,roles}/ used to carry in Nix: in a feature's own
+# flake.nix output, and in a system's or a role's output, before each of those
+# collapsed into one plain file.
+#
+# One thing stays in Nix, because it is not data: a FEATURE's `module` path,
+# which is a path inside that feature's own flake. A system and a role are
+# plain Nix files now, like ../files/systems/base.nix and
+# ../files/roles/desktop.nix, imported by path from the generated composer. So
+# neither has a `module` path left to carry.
+#
+# The set of keys is closed by ../../../compile_manifest.py. That compiler
+# turns this file into the generated composer ../files/composed.nix, and it
+# refuses a key it does not know, listing the ones it does. Read this file
+# alongside ./capabilities.yml and ./nix.yml. Ansible reads none of the three.
+#
+# LEAVE A KEY OUT rather than writing an empty list. The defaults live in
+# ../../../compile_manifest.py. An empty list here would be a second place a
+# default lives, and nothing could tell it from a list somebody meant.
+#
+# An `extraHomeModules` or `extraModules` entry is a DOTTED ATTRIBUTE PATH into
+# the root flake's `inputs`. So `nvf.homeModules.default` means
+# `inputs.nvf.homeModules.default`. The generated composer resolves those in
+# Nix. A unit declares no inputs of its own. The root flake pins everything,
+# which is why there is one lock file.
+
+features:
+  # Tier 5. AI assistants with a window.
+  ai: {}
+  # Tier 5. The Claude Code CLI.
+  claude-code: {}
+  # Tier 5. Chat clients.
+  communications: {}
+  dev:
+    # Tier 5. Editors and language tools. A desktop launch of VS Code lands in
+    # app-code@<hash>.service.
+    units: ["app-code@*.service"]
+  gaming:
+    # Tier 5. Steam under GameMode and gamescope.
+    #
+    # This is deliberately NOT app-steam@*. That is the cgroup the game
+    # itself lands in, so giving it less weight would give the game less
+    # weight. The mod manager is a separate thing, and its unit name carries
+    # \x20 escapes for the spaces in "Deadlock Mod Manager". That is why this
+    # is a PREFIX glob.
+    units: ["app-Deadlock*"]
+    requires: [graphics_32bit, gamemode]
+  nvf:
+    # Tier 5. Neovim, set up through nvf. This feature uses an input it does
+    # not own. nvf's home-manager module has to be imported next to the config
+    # that uses it, and the host file should not have to know about that.
+    extraHomeModules: [nvf.homeModules.default]
+  openclaw:
+    # Tier 5. The OpenClaw assistant daemon.
+    #
+    # This is a user unit, which is what ../files/systems/tweaks.nix's
+    # game-throttle hook matches against, using
+    # `systemctl --user list-units ... "$glob"`. So the plain name works as the
+    # glob. An agent that is always running should give way to a game: GameMode
+    # drops it to CPUWeight=20 on the way in and puts 100 back on the way out.
+    # This is NOT a prefix glob, because the home-manager module fixes this
+    # unit's name, unlike the mod manager's \x20-escaped one under `gaming`
+    # above.
+    units: [openclaw.service]
+    # This is a user service that has to outlive the login session. It was the
+    # FIRST feature-level request for linger, which is why its body in
+    # ./capabilities.yml spreads over `accounts` rather than `requesters`. A
+    # feature is not a person, and only a person can linger.
+    requires: [linger]
+
+  vpn:
+    # Tier 5. The Proton VPN desktop app.
+    #
+    # No `units` here. The app is a window in front of you, not a background
+    # service, so it is never what the GameMode CPUWeight hook in
+    # ../files/systems/tweaks.nix should de-weight. The tunnel itself belongs
+    # to NetworkManager, and its units are tier 1's.
+    #
+    # The request below is the group membership that makes NetworkManager
+    # answer this app without a polkit prompt. It is a FEATURE request and not
+    # an account one, for the same reason `gamemode` is. Whichever account
+    # turned this feature on is the one that needs the group, so removing the
+    # feature removes the grant.
+    requires: [networkmanager]
+
+systems:
+  # Tier 1. The base config for every host.
+  base: {}
+  # Tier 1, but only for some roles: the graphical desktop.
+  desktop: {}
+  disk:
+    # A RESERVED system name. The composer attaches it only to a host with a
+    # `disk` spec, and no role ever lists it. This system uses an input it does
+    # not own: partitioning needs disko's NixOS module imported next to the
+    # layout that uses it, which is what `extraModules` is for. It is written
+    # here as data so ../files/systems/disk.nix can stay a plain NixOS module
+    # that names no input of its own.
+    extraModules: [disko.nixosModules.disko]
+  # Tier 0. Host `nixos`'s filesystems, microcode and kernel modules. This is
+  # the one thing no two machines share, which is why
+  # ../../../inventory/host_vars/nixos.yml names this system itself while the
+  # role names the rest.
+  hardware-nixos: {}
+  # Tier 1. Scheduling and latency, aimed at games.
+  tweaks: {}
+
+roles:
+  # The `desktop` role. This is the per-role half of a pair, and the
+  # fleet-wide half is `fleet_policy` in
+  # ../../../inventory/group_vars/all.yml. Between the two of them, a host has
+  # no option it could use to drift.
+  #
+  # A role is PLAIN DATA about a KIND of machine: which kernel it runs, which
+  # of the fleet's own systems it is built from, and which units it treats as
+  # background. It names nothing outside the flake, which is why it never
+  # needed an input even back when it was a flake.
+  desktop:
+    # Which kernel a host runs, decided by role. One host, one role, nothing
+    # to argue about.
+    #
+    # There used to be `kiosk` and `server` roles next to this one, for
+    # machines that do not exist. Removing them is safe, because needing one
+    # again fails loudly: ../../../check_graph.py refuses a host whose role has
+    # no kernel, and names the roles it knows. The go-through-the-role step
+    # stays even with one entry, because that step is what does the work. A
+    # host picks a role, not a kernel, so it has no kernel name it could use to
+    # drift.
+    kernel: zen
+
+    # Which tier-1 systems a host gets, decided by role. A host spec used to
+    # list these itself, so every new machine repeated the list and could
+    # quietly leave one out. A host still brings its own tier-0 hardware
+    # module, which is the one thing at this level that no two machines share.
+    #
+    # These are NAMES, not paths. The composer resolves them against what is
+    # under ../files/systems. Going through a name lets a role pick a system
+    # without depending on it, and it is why an unknown name is a loud error
+    # that lists the known set.
+    #
+    # ORDER MATTERS. List-valued NixOS options merge in module order, so these
+    # names resolve to ../files/systems/base.nix, then
+    # ../files/systems/desktop.nix, then ../files/systems/tweaks.nix, in
+    # exactly that order.
+    systems: [base, desktop, tweaks]
+
+    # Units that are never the thing being played, for the GameMode CPUWeight
+    # hook in ../files/systems/tweaks.nix. These are the ones NO FEATURE OWNS.
+    # Firefox comes from programs.firefox in ../files/systems/base.nix, and the
+    # bar and the notification daemon come from the shared session in
+    # ../files/users/default.nix, so none of the three belongs to a feature.
+    # The composer adds feature-provided units from each feature's `units`
+    # above.
+    #
+    # Plasma's Discover notifier used to be here, and it went away with Plasma.
+    # The two that replace it belong to the session itself. waybar redraws a
+    # clock and two percentages every second, and the notification daemon wakes
+    # only when there is a notification. Those are small loads, but they are
+    # desktop furniture by definition, which is exactly what the hook is for.
+    # Neither is tier 1, unlike everything else in this list. The role lists
+    # them because the thing that provides them, tier 3, shared by every
+    # account, has no `units` key of its own. Only a feature has one.
+    #
+    # THE NOTIFICATION DAEMON IS NAMED BY ITS BUS NAME, not as mako.service,
+    # and that is not a style choice. home-manager's mako module writes a
+    # config and hands the package to D-Bus through `dbus.packages`, and
+    # generates no systemd unit at all. Measured: `systemd.user.services` for
+    # both accounts holds only swayidle and waybar. mako's own
+    # share/dbus-1/services/fr.emersion.mako.service carries no
+    # `SystemdService=` either. And yet dbus-broker's launcher still wraps an
+    # activation in a short-lived unit. On this host, back with Plasma,
+    # kwalletd6's service file had no SystemdService= and it ran as
+    # `dbus-:1.2-org.kde.kwalletd6@0.service`. So the unit does exist, with the
+    # bus address in the middle of its name, and only a glob can match it.
+    # `mako.service` would have matched nothing, quietly, because a glob that
+    # matches nothing is not an error.
+    #
+    # This is per role, not fleet-wide. Before that, a headless builder was
+    # working out a background-unit list naming Firefox and a KDE notifier,
+    # neither of which it runs, for a hook only the desktop role installs. The
+    # default in ../../../compile_manifest.py is the empty list, so a role with
+    # no entry gets none. That is why only `desktop` needs one.
+    backgroundUnits:
+      - app-firefox@*.service
+      - waybar.service
+      - dbus-*-org.freedesktop.Notifications@0.service

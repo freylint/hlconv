@@ -1,0 +1,111 @@
+# Fleet deployment for this flake. That is Ansible's whole job here.
+#
+# This file composes no NixOS config, on purpose. There is no templated .nix,
+# no per-tier apply, and no module list built in YAML. The hierarchy lives in
+# ./roles/fleet/meta/units.yml and ./roles/fleet/meta/capabilities.yml. It gets
+# compiled into the generated composer, the capability bus enforces it, and it
+# reaches a host as one atomic switch. Six architectures were scored, and the
+# two that moved composition into Ansible were the only two where every tier
+# violation could still be written down.
+#
+# The fleet is one role, ./roles/fleet, with one entry point per operation.
+# Three things below were measured:
+#
+#  1. Use `include_role` with an `apply:` block. Never a bare dynamic include,
+#     and never `import_role`. A bare include does not pass its tags to the
+#     tasks it includes, so `--tags switch` ran the include and skipped its
+#     body. Asking for one operation ran nothing at all, with no message and
+#     exit status 0, in six of the ten designs. `import_role` fixes that and
+#     breaks something else. Ansible then checks the argument spec of every
+#     imported entry point on every run, so one operation's required argument
+#     becomes required fleet-wide. `apply:` is the only form that gets both
+#     right.
+#
+#  2. The per-host sequence is one play. `serial: 1` means "finish this host
+#     before starting the next" only inside one play. Split switch and health
+#     into separate plays, and every host gets switched before any host gets
+#     checked, which is the fleet-wide breakage serial: 1 exists to stop.
+#
+#  3. The gate play is tagged `always`, so even `fleet switch` is gated. None
+#     of the ten designs gated a single-operation run by default. Every one of
+#     them let an operator switch a host with nothing in front of it. Opting
+#     out has to be said out loud: --skip-tags check.
+---
+- name: Gate the fleet before touching any host
+  hosts: control
+  gather_facts: false
+  # `always` so no operation can run ungated by accident, and `check` so
+  # `fleet check` has a tag that picks the gate and nothing else.
+  tags: [always, check]
+  tasks:
+    - name: Gate
+      ansible.builtin.include_role:
+        name: fleet
+        tasks_from: check
+        apply:
+          tags: [always, check]
+
+# This one is not in the default run, because it repartitions a disk.
+# `fleet install <host>` is the only way to reach it, and it still asks before
+# destroying anything.
+- name: First install (WIPES THE TARGET DISK)
+  hosts: all:!control
+  serial: 1
+  gather_facts: true
+  tags: [never, install]
+  vars:
+    fleet_host_has_disk: "{{ (hostvars['localhost'].fleet.hosts[nix_attr].hasDisk) | default(false) }}"
+    fleet_host_disk_device: "{{ (hostvars['localhost'].fleet.hosts[nix_attr].diskDevice) | default('') }}"
+  tasks:
+    - name: Install
+      ansible.builtin.include_role:
+        name: fleet
+        tasks_from: install
+        apply:
+          tags: [install]
+
+- name: Deploy, one host at a time
+  hosts: all:!control
+  # One host at a time, so a failed health gate stops the fleet instead of
+  # breaking it. max_fail_percentage: 0 makes the first failure end the play.
+  serial: 1
+  max_fail_percentage: 0
+  # No fact gathering here. Nothing in secrets, switch or health reads a
+  # gathered fact. install does read one, ansible_facts.memtotal_mb, and it
+  # gathers its own. This matters because this play is part of EVERY run. With
+  # facts on, `fleet check` opened a connection to every host to gather facts
+  # for tasks its tags had selected none of, which made "the gate touches
+  # nothing" untrue.
+  gather_facts: false
+  tasks:
+    - name: Secrets
+      ansible.builtin.include_role:
+        name: fleet
+        tasks_from: secrets
+        apply:
+          tags: [secrets]
+      # The guard sits on the *operation*, not inside it. A deploy with no
+      # hash simply does not place one. `fleet secrets` with no hash is an
+      # error, because argument_specs says the argument is required, and
+      # ansible_run_tags tells this task which of the two is happening. Putting
+      # `when: ... is defined` inside the operation makes those two cases look
+      # the same, and staying quiet is exactly what every design without a spec
+      # scored on that test.
+      when: initial_password_hash is defined or 'secrets' in ansible_run_tags
+      tags: [secrets]
+
+    - name: Switch
+      ansible.builtin.include_role:
+        name: fleet
+        tasks_from: switch
+        apply:
+          tags: [switch]
+      tags: [switch]
+
+    - name: Health
+      ansible.builtin.include_role:
+        name: fleet
+        tasks_from: health
+        apply:
+          tags: [health]
+      tags: [health]
