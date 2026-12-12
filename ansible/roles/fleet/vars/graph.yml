@@ -20,6 +20,7 @@ fleet_endpoint_playbooks:
   fleet: ansible/playbook.yml
   cicd: ansible/cicd.yml
   docs: ansible/docs.yml
+  monorepo: ansible/monorepo.yml
 
 # (13) the allowlist for relative paths written in prose, and it is tiny on
 # purpose. Each entry is a string that looks like a path and is not one. A

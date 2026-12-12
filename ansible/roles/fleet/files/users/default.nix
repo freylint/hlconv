@@ -27,6 +27,11 @@
   # Breeze Dark, the palette this fleet already looked like. These are the same
   # colours ../breeze.nix holds, which is also where ../features/dev/home.nix
   # reads them, so the editor and the desktop around it cannot disagree.
+  #
+  # ../breeze.nix is a GENERATED copy. The original is the monorepo role's
+  # files/breeze.nix, and the fleet's gate carries a byte-identical copy in
+  # here, because a flake cannot name a file above its own root. Edit the
+  # original; the gate throws away an edit to the copy and prints the diff.
   breeze = import ../breeze.nix;
 
   # The one font this fleet installs, from `fonts.packages` in

@@ -1,0 +1,37 @@
+# ../../fleet/tasks/graph/roles.yml reads this file. Ansible's own role
+# machinery does not.
+#
+# This role is the repo's own Nix: the values and, in time, the packages this
+# tree authors itself. ../files/flake.nix is its interface, and ../files is
+# where the originals live.
+#
+# `tier: tooling`, the same as ../../cicd and ../../docs, and for the same
+# reason: it builds nothing and reaches no host. It is not `orchestration`.
+# Only ../../fleet is, because only the fleet composes a machine. The word is
+# borrowed rather than invented: nothing validates the value against a set, so
+# a new tier here would be vocabulary no check could hold anyone to.
+#
+# `composes: false` is a true statement about this role, not a default somebody
+# left behind. There is nothing under ../templates, and there should not be.
+# Everything in ../files is hand-written, and the one file that gets copied out
+# of here is copied BYTE FOR BYTE by the fleet's gate, not rendered. Check (3)
+# makes sure the declaration and the files agree both ways, so adding a .nix.j2
+# here later without flipping this flag is an error.
+tier: tooling
+composes: false
+
+# The operations this role has, checked four ways: against this list, the task
+# files on disk (../tasks/check.yml), the entry points in ./argument_specs.yml,
+# and the tasks_from: names in ../../../monorepo.yml. An operation in three of
+# those four places is an error, not a half-wired command to put up with.
+#
+# One operation, and it only reads. `check` asks Nix what ../files/flake.nix
+# exports and holds the answer against what a reader of this repo is entitled
+# to assume: that the palette is there, and that every value in it is a colour.
+#
+# That check is also what gives `lib.breeze` a reader inside this repo. The
+# fleet does not read the flake -- it reads the copy of ../files/breeze.nix
+# that its own gate carries into its flake root, because a flake cannot name a
+# file above its own root. Without this operation the flake's one output would
+# be an output nothing here references, which is an output nothing here checks.
+operations: [check]

@@ -2,7 +2,7 @@
 
 This directory is the flake. It holds `flake.nix`, the tree's only
 `flake.lock`, `nixpkgs-config.nix`, `fleet.nix`, `fleet-options.nix`, one
-`hosts/<name>.nix` per host and `users/`. It also holds the fleet's units, as plain Nix
+`hosts/<name>.nix` per host, `breeze.nix` and `users/`. It also holds the fleet's units, as plain Nix
 files: one directory per feature under `features/`, and one file per system and
 role under `systems/` and `roles/`. So the tree holds exactly one `flake.nix`
 and one `flake.lock`, side by side in this directory. No unit is a flake. The
@@ -28,6 +28,16 @@ from [`../templates/host.nix.j2`](../templates/host.nix.j2) and the fleet's
 YAML. Do not edit those: an edit is wiped on the next `fleet check`. They are
 still tracked, because `git diff hosts/<name>.nix` is how you review a change
 to that machine.
+
+`breeze.nix` IS generated too, and it is the only file here that is COPIED
+rather than rendered. The original is
+[`../../monorepo/files/breeze.nix`](../../monorepo/files/breeze.nix), in the
+role that owns the Nix this repo authors itself. A flake cannot name a file
+above its own root, so the gate carries a byte-identical copy in here, where
+[`users/default.nix`](users/default.nix) and
+[`features/dev/home.nix`](features/dev/home.nix) can import it by path.
+[`../../monorepo/files/README.md`](../../monorepo/files/README.md) is the whole
+story, including the two checks that keep the copy in step.
 
 [`fleet.nix`](fleet.nix) is hand-written, and it is where the composition rules
 live: what modules a host gets, in what order, what the capability bus looks

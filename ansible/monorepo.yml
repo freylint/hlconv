@@ -1,0 +1,44 @@
+# What this repo's own Nix exports, answered by Nix.
+#
+# This is separate from ./playbook.yml on purpose. That playbook is the fleet,
+# gated by an `always` play, so attaching this to it would put it in front of
+# every switch. It is separate from ./cicd.yml for a narrower reason: that
+# playbook holds the commands that write things. format rewrites files, and
+# deploy switches a live machine. This one cannot write at all.
+#
+# Two things here copy ./docs.yml's measured way of doing it. Neither is a
+# matter of taste:
+#
+#  1. Use `include_role` with an `apply:` block. Never a bare dynamic include,
+#     which runs nothing and exits 0, and never `import_role`, which makes one
+#     operation's required argument required fleet-wide. Both failures, both
+#     measurements, and the check that refuses an include without an `apply:`
+#     block are in roles/fleet/tasks/graph/operations.yml.
+#
+#  2. One operation per play, with its own tag, so adding a second operation
+#     here later cannot run as a side effect of asking for this one.
+#
+# This play is NOT tagged `never`. `never` is for an operation whose cost
+# cannot be taken back. This one runs two `nix eval`s and compares two files,
+# so it belongs in the default run, where `ansible-playbook monorepo.yml` with
+# no arguments is a useful command instead of doing nothing.
+#
+#   ansible-playbook monorepo.yml           what the flake exports, checked
+#   ansible-doc -t role monorepo            the operation and its options
+#   nix flake show \
+#     "path:$PWD/ansible/roles/monorepo/files"   the same question, from Nix
+#
+# The last one is the point of the role. Ansible checks the flake; the flake is
+# what anything else reads.
+---
+- name: Check what the monorepo's own Nix exports
+  hosts: control
+  gather_facts: false
+  tags: [check]
+  tasks:
+    - name: Check
+      ansible.builtin.include_role:
+        name: monorepo
+        tasks_from: check
+        apply:
+          tags: [check]

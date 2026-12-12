@@ -24,6 +24,16 @@ fleet_compose_capabilities_file: "{{ fleet_role_subdir }}/meta/capabilities.yml"
 fleet_compose_units_file: "{{ fleet_role_subdir }}/meta/units.yml"
 fleet_compose_group_vars_file: ansible/inventory/group_vars/all.yml
 fleet_compose_host_vars_dir: ansible/inventory/host_vars
+
+# The palette, which is the one file the composer COPIES rather than renders.
+# It is authored in the monorepo role, ../../monorepo/files/breeze.nix, because
+# the fleet is one consumer of it and not its owner. A flake cannot name a file
+# above its own root, so the gate carries a byte-identical copy into the flake
+# root, where the two modules that read it can import it by path.
+#
+# Named here, with the other files the composer reads, because that is what it
+# is: hand-written data that reaches Nix through a step of the gate.
+fleet_compose_palette_file: ansible/roles/monorepo/files/breeze.nix
 # Where the host targets are written, one per host. Each is GENERATED from
 # ../templates/host.nix.j2, and ../files/flake.nix finds them by reading this
 # directory, so this string is the only place the location is named.

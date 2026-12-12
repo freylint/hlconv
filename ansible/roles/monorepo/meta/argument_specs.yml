@@ -1,0 +1,25 @@
+# One entry point per operation, plus `main`, with every option typed and
+# described.
+#
+# Every option has to have a `description`, or `ansible-doc -t role monorepo`
+# refuses the whole file and the operations stop being findable at the one
+# place they are meant to be. The short form `args: {type: list}` still works
+# at run time, which is what makes it quiet. The error it produces, and the
+# check that fails on a missing description, are in
+# ../../fleet/tasks/graph/operations.yml.
+#
+# `check` takes nothing, and the empty `options` is the honest shape rather
+# than a gap. There is one flake in ../files and one question to ask it. A
+# `monorepo_check_flake` option would let a caller point this at some other
+# directory, and then a green run would say nothing about this repo. ../../docs
+# makes the same argument the other way round, for why its read-only operation
+# has no check-only flag: an option added to look like the other roles teaches
+# a reader something false.
+---
+argument_specs:
+  check:
+    short_description: Ask Nix what the monorepo's flake exports, and check it
+    options: {}
+  main:
+    short_description: No default operation -- this role is entered by name
+    options: {}

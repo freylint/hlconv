@@ -38,6 +38,17 @@
       recurse: true
       resolve: own
       kind: prose
+    # The monorepo role's own Nix, which is the repo's second flake. It sits
+    # outside the glob above, and its prose names files the same way the
+    # flake's does. ../../monorepo/files/breeze.nix is the reason this entry
+    # exists: that file's text lives at two paths, here as the original and
+    # inside the flake as the copy the gate carries in, and the rule it follows
+    # to survive both is written in its own header.
+    - paths: ["{{ repo_dir }}/ansible/roles/monorepo/files"]
+      patterns: ["*.nix"]
+      recurse: true
+      resolve: own
+      kind: prose
     # A host target is not hand-written in place. It is rendered from
     # ../../templates/host.nix.j2, which sits OUTSIDE the flake, so the glob
     # above never sees the template itself. That template is long, and most of

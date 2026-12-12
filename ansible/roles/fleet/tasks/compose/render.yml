@@ -61,3 +61,24 @@
        | reject('search', '/(' ~ (fleet_plan.hosts.keys() | join('|')) ~ ')\.nix$')
        | list }}
   tags: [check]
+
+# The palette, copied rather than rendered. There is no template for it and
+# there should not be: the bytes ARE the authored file, comments and all, and a
+# template that reproduced them would be a second copy of fifteen colours and
+# fifty lines of prose about them.
+#
+# Why a copy at all: ../../../monorepo/files/breeze.nix is the original, and a
+# flake cannot name a file above its own root. Measured, from the flake as Nix
+# sees it in the store, `../..` is /nix/store itself, and an absolute path
+# outside the store is refused in pure evaluation. The two modules that read
+# the palette are inside the flake, so the palette has to be inside it too.
+#
+# `copy` reports `changed` on a byte difference, which is the same signal the
+# templates above give, so ../graph/composer.yml checks it the same way.
+- name: Carry the palette into the flake
+  ansible.builtin.copy:
+    src: "{{ repo_dir }}/{{ fleet_compose_palette_file }}"
+    dest: "{{ repo_dir }}/{{ flake_subdir }}/breeze.nix"
+    mode: "0644"
+  register: fleet_palette
+  tags: [check]

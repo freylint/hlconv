@@ -1,6 +1,10 @@
 # Dev toolchains, which here means Python, Rust, Node.js and C/C++, plus VS
 # Code. This is a home-manager module, imported by the users who need them.
 {pkgs, ...}: let
+  # The palette, shared with the niri session in ../../users/default.nix so the
+  # editor and the desktop around it cannot disagree. ../../breeze.nix is a
+  # GENERATED copy of the monorepo role's files/breeze.nix, carried in by the
+  # fleet's gate; edit the original.
   breeze = import ../../breeze.nix;
 
   # One VS Code textMate rule: the scopes it matches, a colour, and sometimes a

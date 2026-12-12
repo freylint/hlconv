@@ -1,0 +1,9 @@
+# The role's default entry point. There is NO default sequence here, on
+# purpose. One would be a second copy of ../../../monorepo.yml's, and with one
+# operation today the two would look identical right up until somebody adds a
+# second. Every operation is a task file next to this one, reached by name.
+- name: This role is entered by operation
+  ansible.builtin.fail:
+    msg: >-
+      the monorepo role has no default operation. Enter it by name with
+      tasks_from: (check), or run ../../../monorepo.yml, which does.

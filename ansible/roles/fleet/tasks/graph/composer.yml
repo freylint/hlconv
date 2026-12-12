@@ -76,3 +76,36 @@
     success_msg: >-
       {{ fleet_compose_hosts_dir }}/ holds exactly the
       {{ fleet_plan.hosts | length }} declared hosts
+
+# The palette copy, held against its original the same way.
+#
+# ../compose/render.yml copies ../../../monorepo/files/breeze.nix into the
+# flake root, because a flake cannot name a file above its own root. The copy
+# is a generated file like any other: valid Nix that describes the wrong
+# colours is still valid Nix, and nothing in the language can see the original
+# to compare against.
+#
+# The monorepo role checks this too, from the other side, in
+# ../../monorepo/tasks/check.yml. That is not a duplicate. This one stands
+# where the copy is WRITTEN, and catches the gate's own write going wrong. That
+# one stands with the OWNER of the original, and catches a copy edited by
+# somebody who has not run the gate since. Neither covers the other.
+- name: The palette in the flake is the monorepo's palette
+  ansible.builtin.copy:
+    src: "{{ repo_dir }}/{{ fleet_compose_palette_file }}"
+    dest: "{{ repo_dir }}/{{ flake_subdir }}/breeze.nix"
+    mode: "0644"
+  check_mode: true
+  diff: true
+  register: fleet_palette_recheck
+
+- name: Refuse a palette copy that is not the original
+  ansible.builtin.assert:
+    that: not fleet_palette_recheck.changed
+    fail_msg: >-
+      {{ flake_subdir }}/breeze.nix is not
+      {{ fleet_compose_palette_file }} on a second pass, so the copy the fleet
+      evaluates is not the palette the repo authored. Read the diff above.
+    success_msg: >-
+      {{ flake_subdir }}/breeze.nix is {{ fleet_compose_palette_file }}, byte
+      for byte
