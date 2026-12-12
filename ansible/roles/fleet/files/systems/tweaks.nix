@@ -1,11 +1,11 @@
 # Tier 1. Tweaks: scheduling and latency, aimed at games.
 #
 # This file is wired in by NAME. `systems: tweaks:` in ../../meta/units.yml is
-# this unit's hand-written data. ../../../../compile_manifest.py works that
+# this unit's hand-written data. ../../templates/composed.nix.j2 works that
 # into the generated composer ../composed.nix, and the composer imports this
 # file by path. For why a system is a plain module and not a flake, see
 # ../flake.nix, on its `inputs` block.
-# The contract is the closed schemas in ../../../../compile_manifest.py.
+# The contract is the closed schemas in ../../vars/main.yml.
 #
 # Everything here gives up some power, throughput or generality to get lower,
 # steadier frame times on this host: a Ryzen 5 7600X (6 cores, SMT on, so 12

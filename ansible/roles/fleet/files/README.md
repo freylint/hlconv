@@ -1,10 +1,14 @@
 # The flake at `ansible/roles/fleet/files/`
 
 This directory is the flake. It holds `flake.nix`, the tree's only
-`flake.lock`, `nixpkgs-config.nix`, `composed.nix`, `fleet-options.nix` and
-`users/`. It also holds the seven smaller flakes that this flake pulls
-together, under `features/`. So that is eight `flake.nix` files and one lock
-file. There used to be a `pkg/` here too, holding one overlay and a 201 MB
+`flake.lock`, `nixpkgs-config.nix`, `composed.nix`, `fleet-options.nix`,
+`fleet-lib.nix` and `users/`. It also holds the nine smaller flakes that this
+flake pulls together, under `features/`. So that is ten `flake.nix` files and
+one lock file, and all ten are in git. Only one of them has a lock, because
+only the root flake declares inputs. The LOCK is what marks this
+directory as the flake root, for both copies of the discovery rule
+([`../tasks/graph/flake.yml`](../tasks/graph/flake.yml) and
+[`../../../../install.sh`](../../../../install.sh)). There used to be a `pkg/` here too, holding one overlay and a 201 MB
 vendored submodule that built `deadlock-mod-manager`. The fleet takes nixpkgs'
 own package now, so `pkg/` is gone, and with it every `?submodules=1` this repo
 used to carry. `systems/` and `roles/` hold plain `.nix` files. The next section
@@ -12,14 +16,18 @@ covers those. This directory used to be the top of the repo. For a while it was
 a top-level `nix/`. It now sits inside the Ansible role that deploys it, as
 that role's `files/`, next to its `meta/`, `tasks/` and `templates/`.
 
-Do not edit `flake.nix` by hand. The Ansible role that deploys this flake
-writes it from
-[`../templates/flake.nix.j2`](../templates/flake.nix.j2),
-using the `fleet_units` list in
-[`../../../inventory/hosts.yml`](../../../inventory/hosts.yml). That happens in
-the role's `check` step. `check` runs before the gate stages the work tree, so
-what Nix reads is always what was just written. Edit the template or the
-inventory instead. An edit to `flake.nix` is wiped on the next `fleet check`.
+`flake.nix` is hand-written and tracked. It used to be generated, from a
+template whose only variable parts were the nine `feature-*.url` inputs and
+one `nixosConfigurations` target per host; its own header records why that
+stopped. It is the one place a new feature is named as a flake input, because
+Nix cannot glob inputs.
+
+`composed.nix` IS generated, by the role's `check` step, from
+[`../templates/composed.nix.j2`](../templates/composed.nix.j2) and the fleet's
+YAML. Do not edit it: an edit is wiped on the next `fleet check`. It is still
+tracked, because `git diff composed.nix` is how you review a change in
+composition.
+
 Everything else in here is written by hand.
 
 Nothing in [`../tasks/`](../tasks) copies this directory anywhere. The flake is
@@ -29,61 +37,65 @@ Ansible writes into and then evaluates, so it is not an asset of the role.
 
 ## How to write the flakeref
 
-The flakeref is the subdirectory path with a `./` in front and no query:
+The flakeref is `path:` plus the directory:
 
 ```
-./ansible/roles/fleet/files          # correct
+path:/abs/path/to/ansible/roles/fleet/files    # correct
 ```
 
-Nix walks *up* from that path to find the git root. It works out
-`dir=ansible/roles/fleet/files` on its own. So the flake's source is the whole
-tracked tree.
+`path:` tells Nix to read that directory **as it sits on disk**. A bare
+absolute path, and a relative one with `./` in front, are GIT forms instead:
+Nix walks *up* from the path to find the git root and works out
+`dir=ansible/roles/fleet/files` on its own. A git flakeref reads only TRACKED
+paths.
 
-This used to read `ansible/roles/fleet/files?submodules=1`, and that query was
-doing two jobs at once. It pulled `pkg/`'s submodule into the flake's source,
-and it also stopped the bare path being read as a registry short name. The
-submodule is gone, so only the second job is left, and a leading `./` does it.
-
-Only one form is wrong now, and it is a hard error rather than a wrong machine:
+Right now every form that resolves at all gives the same derivation, because
+every file this flake reads is tracked. `path:` is the one the inventory's
+`flake_ref` builds, and it is kept for two reasons that are not about
+correctness: it does not care what is staged, and it does not print
+`warning: Git tree '…' is dirty` on every evaluation.
 
 | written as | source Nix uses | result |
 |---|---|---|
-| `./ansible/roles/fleet/files` | the repo, with `dir=` | the closure you wanted |
-| `ansible/roles/fleet/files?submodules=1` | the repo, with `dir=` | the same closure. The old form still works; it just asks for a submodule that no longer exists |
-| `/abs/path/to/ansible/roles/fleet/files` | the repo, with `dir=` | the same closure. This is the form the inventory's `flake_ref` builds |
-| `git+file://<repo>?dir=ansible/roles/fleet/files` | the repo, with `dir=` | the same closure. [`../../../check_graph.py`](../../../check_graph.py) uses it, because it is handed a repo root rather than a flake path |
-| `path:ansible/roles/fleet/files` | the subtree on disk | the same closure **today**, and a different source. See below |
-| `ansible/roles/fleet/files` (bare, no `./`) | nothing | `error: GitHub URL 'flake:ansible/roles/fleet/files' is invalid`. A bare path with more than one segment is read as a registry short name and refused flat out |
+| `path:/abs/path/to/ansible/roles/fleet/files` | the subtree on disk | `78ghmbjmc6slsqvkyn6yrs6573ixlqkr`. This is the form the inventory's `flake_ref` builds |
+| `/abs/path/to/ansible/roles/fleet/files` | the repo, with `dir=` | the same, plus a dirty-tree warning |
+| `./ansible/roles/fleet/files` | the repo, with `dir=` | the same again |
+| `git+file://<repo>?dir=ansible/roles/fleet/files` | the repo, with `dir=` | the same again |
+| `ansible/roles/fleet/files` (bare, no `./`, no scheme) | nothing | `error: GitHub URL 'flake:ansible/roles/fleet/files' is invalid`. A bare path with more than one segment is read as a registry short name and refused flat out |
 
 Measured on this tree, by evaluating
 `nixosConfigurations.nixos.config.system.build.toplevel.drvPath` through each
-form. The first five all gave `cfg3bsvdr7cj62jxqwm2z133b4inqg6z`. That is new:
-`path:` used to give a different derivation, because it copied the subtree
-without the submodule's contents, and `./` without a query used to fail
-outright on the submodule's untracked `package.nix`. Removing the submodule
-collapsed three of the old rows into one answer.
+form.
 
-`path:` is still not the same thing, and the difference is in the *source*
-rather than in today's closure. The git forms copy the TRACKED tree. `path:`
-copies the subtree as it sits on disk, untracked files included. Measured, by
-adding one untracked file under this directory and asking each form for its own
-`outPath`:
+The four used to disagree, and the disagreement is why `path:` is here at all.
+While `flake.nix` was generated it was untracked, so every git form failed
+outright on that one file:
 
-| form | source before | source after an untracked file |
+```
+error: Path 'ansible/roles/fleet/files/flake.nix' does not exist in Git
+       repository "…/hlconv"
+```
+
+`composed.nix` is generated too, but it is tracked, and a git flakeref does see
+a tracked file that has been modified and not staged. So the git forms came
+back the moment `flake.nix` did.
+
+The *closure* did not move when the form did. Measured, with `flake.nix` still
+tracked, the bare path form and `path:` both gave
+`50rsnvzwmbr52wnh9s4hg7iv8ziaf0ir-nixos-system-nixos-26.05.drv`. What `path:`
+changes is the flake's own SOURCE store path:
+
+| form | source before | source after an untracked file is added |
 |---|---|---|
 | `git+file://<repo>?dir=…` | `8l2vacl…-source/ansible/roles/fleet/files` | `8l2vacl…` — unchanged |
 | `path:…/ansible/roles/fleet/files` | `l3aasv2…-source` | `87z4k51…-source` — moved |
 
-So the closures agree only because nothing untracked is imported. Use a git
-form, and a new file is invisible until it is staged, which is the property
-[`../tasks/check.yml`](../tasks/check.yml) stages the work tree for.
-
-The last row of the first table got better when this tree moved. Back when this
-directory was a top-level `nix/`, the bare form was a one-segment flakeref. That
-is a registry short name, and it resolves: `flake:nix` means
-`github:NixOS/nix`. So the slip evaluated the Nix source repo instead of
-failing, with no error at all. A path with more than one segment has no
-registry entry to hit, so the same slip is an error again.
+So `path:` copies the subtree as it sits, untracked files included, where a git
+form pinned the source to the tracked tree. Nothing in the fleet reads that
+source path, which is why the closure stays put. And the property the git form
+used to buy -- "a new file is invisible until it is staged" -- is what the gate
+used to `git add` for. It does not stage anything now. It writes the generated
+files and then reads them.
 
 You reach a feature flake the same way when you want to evaluate one by itself,
 with no host composed around it:
@@ -97,19 +109,19 @@ nix eval --json "path:ansible/roles/fleet/files/features/gaming#fleetFeature" --
 evaluate any more. They are *data*, and they are written in
 [`../meta/units.yml`](../meta/units.yml) instead. Read them the way the composer
 reads them, out of the merged spec. That needs the root flake, so it needs the
-row-1 form:
+root flake's own form, the first row above:
 
 ```
-nix eval --json "./ansible/roles/fleet/files#fleetExport" --apply 'e: e.features.gaming'
+nix eval --json "path:$PWD/ansible/roles/fleet/files#fleetExport" --apply 'e: e.features.gaming'
 {"requires":["graphics_32bit","gamemode"],"units":["app-Deadlock*"]}
 ```
 
-`path:` is fine for a feature, and that does not fight the table above. A
-feature directory holds nothing untracked and declares no inputs, so the one
-difference the table records cannot bite. The empty `f {}` is enough to apply it
-for the same reason: there are no inputs to hand it. There is no matching trick
-for a system or a role. Those are not flakes and have no output to ask for, so
-you read them as plain files.
+A feature takes `path:` for a smaller reason than the root flake does. Its
+`flake.nix` IS tracked, so a git form would work; `path:` is just the same
+spelling as everything else here. The empty `f {}` is enough to apply it
+because a feature declares no inputs. There is no matching trick for a system
+or a role. Those are not flakes and have no output to ask for, so you read them
+as plain files.
 
 ## The three kinds of unit
 
@@ -149,8 +161,9 @@ input: nvf's home-manager module and disko's NixOS module. Both now name it in
 the YAML as a dotted attribute path into the root's `inputs`
 (`nvf.homeModules.default`), and `composed.nix` resolves it. So neither unit
 takes `inputs` any more. The closed set of keys lives in
-[`../../../compile_manifest.py`](../../../compile_manifest.py). It refuses a key
-it does not know and lists the ones it does. The generated composer still
+[`../vars/main.yml`](../vars/main.yml), and
+[`../tasks/compose/validate.yml`](../tasks/compose/validate.yml) applies it. It
+refuses a key it does not know and lists the ones it does. The generated composer still
 refuses a unit that declares a key that moved.
 
 So a role has nothing left to declare. [`roles/desktop.nix`](roles/desktop.nix)
@@ -165,19 +178,19 @@ input.
 No feature declares an input. The root pins everything once. That is why there
 is one `flake.lock` here and no second nixpkgs. Nix cannot glob flake inputs,
 so the input list in [`flake.nix`](flake.nix) is the one place a new feature is
-named. You add the feature to `fleet_units` in the inventory, and the template
-writes that input. Nothing cross-checks that list any more. The old Nix composer
-compared it against the directory listing both ways and said which side was
-missing. The compiler reads the YAML and the directory listing, but not the
-inventory's input list. So an input with no directory is now a plain Nix
-evaluation error.
+named. You add the input there by hand. Nothing cross-checks that list. The old
+Nix composer compared it against the directory listing both ways and said which
+side was missing. The composer reads the YAML and the directory listing, but not
+flake.nix's input list. So a mismatch either way is a plain Nix evaluation
+error rather than a named one.
 
 ## The composer is generated
 
 There is no `fleet/` directory and no composer written in Nix. The whole fleet
 is static data. So
-[`../../../compile_manifest.py`](../../../compile_manifest.py) *works out* the
-composition at compile time and writes it to
+[`../tasks/compose/`](../tasks/compose) *works out* the
+composition at compile time and
+[`../templates/composed.nix.j2`](../templates/composed.nix.j2) writes it to
 [`composed.nix`](composed.nix): one module list per host, in order, with the
 capability bus already spread over the requesters each grant came from. `git
 diff` on that file is where you review a change in composition. One part did

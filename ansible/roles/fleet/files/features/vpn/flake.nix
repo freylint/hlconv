@@ -6,7 +6,7 @@
   # A feature flake declares only `module`. This feature's `requires`, the one
   # capability tier 1 grants it, is written in ../../../meta/units.yml under
   # `features: vpn:`. The contract is the closed schemas in
-  # ../../../../../compile_manifest.py.
+  # ../../../vars/main.yml.
   outputs = _: {
     fleetFeature = _: {
       module = ./home.nix;

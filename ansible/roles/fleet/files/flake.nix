@@ -1,11 +1,30 @@
-# GENERATED FILE: do not edit.
+# The fleet's root flake: hand-written, tracked, and the one place a new
+# feature or a new host is named in Nix.
 #
-# The fleet role's `check` operation renders this from
-# ansible/roles/fleet/templates/flake.nix.j2, using `fleet_units` in
-# ansible/inventory/hosts.yml. `check` runs before the gate stages the work
-# tree, so what gets evaluated and deployed is always what was just rendered.
-# Edit the template or the inventory. An edit here is wiped on the next
-# `fleet check`.
+# It used to be GENERATED, from ansible/roles/fleet/templates/flake.nix.j2,
+# and all that template varied was two literal lists: the eight
+# `feature-*.url` inputs below, and one `nixosConfigurations.<host>` per host.
+# Both are facts about this tree that Nix can hold perfectly well, and
+# generating them cost more than it bought:
+#
+#   * a `fleet_units` list in ansible/inventory/hosts.yml that nothing
+#     cross-checked. Its own comment said "KEEP IT IN STEP BY HAND", because
+#     the Nix composer that used to compare it against the directory listing
+#     was deleted. A feature named there with no directory was a plain Nix
+#     error, which is what it is here too -- so the list was a second place to
+#     keep a feature's name, with no check on it.
+#   * a bootstrap circle. A generated flake cannot be committed, and this
+#     repo's own gate refuses to commit generated files, so a fresh checkout
+#     had no flake.nix at all. `nix develop` had nothing to read, and the thing
+#     that rendered one was ansible, which this flake's dev shell provides.
+#     ../../../../install.sh carried a pinned `nix-shell` to break that circle.
+#     With this file tracked, a fresh checkout just works.
+#
+# ./composed.nix IS still generated, out of ../templates/composed.nix.j2 and
+# the fleet's YAML, and it is still the thing you review with `git diff`. That
+# is why every flakeref in this repo keeps the `path:` scheme: the gate writes
+# composed.nix and then reads it, and a git flakeref would read the committed
+# copy instead. See ../../../inventory/hosts.yml, on `flake_ref`.
 {
   description = "NixOS configuration for host 'nixos'";
 
@@ -33,7 +52,7 @@
     # Partitioning, written down, for installing onto a machine that does not
     # run this flake yet.
     #
-    # Here is the hole this filled. The cicd role's deploy.sh used to generate
+    # Here is the hole this filled. The cicd role's `deploy` used to generate
     # a disk.nix holding `disko.devices.disk.main.device = ...`, stage it into
     # git, and copy it to the target. NOTHING IMPORTED IT. disko was not an
     # input and no module named the file. So the partitioning it described
@@ -47,8 +66,8 @@
 
     # The fleet's FEATURES, each one its own flake. A feature is a directory
     # with a flake.nix in it. ./composed.nix names its input straight out
-    # (`inputs.feature-nvf.fleetFeature`), because ../../../compile_manifest.py
-    # worked out which units this fleet has before Nix ran.
+    # (`inputs.feature-nvf.fleetFeature`), because ../tasks/compose/ worked
+    # out which units this fleet has before Nix ran.
     #
     # ONLY features are inputs. A system or a role is one plain .nix file under
     # this flake's own root (./systems/base.nix, ./roles/desktop.nix). Each is
@@ -78,11 +97,12 @@
     # inputs of its own, so it has no flake.lock. The whole tree has exactly
     # one.
     #
-    # Ansible renders the list from `fleet_units` in
-    # ansible/inventory/hosts.yml. The `path:` scheme is written here in the
-    # template and not kept in the inventory, because the inventory records a
-    # directory, and which flakeref scheme reads that directory is a Nix-side
-    # detail. The scheme is not optional: a bare "./features/ai" is a
+    # One line per feature, authored here. Nix cannot glob flake inputs, so
+    # this is the one place a new feature is named as an input, and adding a
+    # directory under ./features without a line here is a plain Nix error
+    # naming the missing attribute.
+    #
+    # The `path:` scheme is not optional: a bare "./features/ai" is a
     # different flakeref.
     feature-ai.url = "path:./features/ai";
     feature-claude-code.url = "path:./features/claude-code";
@@ -91,6 +111,7 @@
     feature-gaming.url = "path:./features/gaming";
     feature-nvf.url = "path:./features/nvf";
     feature-openclaw.url = "path:./features/openclaw";
+    feature-sunshine.url = "path:./features/sunshine";
     feature-vpn.url = "path:./features/vpn";
   };
 
@@ -122,8 +143,8 @@
       inherit system;
       config = import ./nixpkgs-config.nix;
     };
-    # The fleet. ./composed.nix is GENERATED. ../../../compile_manifest.py
-    # works the whole composition out of ../meta/units.yml,
+    # The fleet. ./composed.nix is GENERATED. ../templates/composed.nix.j2
+    # writes the whole composition out of ../meta/units.yml,
     # ../meta/capabilities.yml, ../../../inventory/group_vars/all.yml and one
     # ../../../inventory/host_vars/<name>.yml per host, then writes it out as
     # Nix. The composition is which modules this host gets, in what order, plus
@@ -168,43 +189,56 @@
       mkpasswd
       git
       # Fleet orchestration, in ../../.., which is the repo's ansible/. This
-      # flake sits inside that role. Ansible composes no config here. It
-      # orders switches, gates on health and places secrets. But the graph
-      # checker it runs needs PyYAML to read role metadata, so this flake pins
-      # the interpreter instead of taking it from $PATH.
+      # flake sits inside that role. Ansible composes the whole fleet from
+      # there: it renders this flake root, compiles ./composed.nix out of the
+      # fleet's YAML, runs the graph checks, orders switches, gates on health
+      # and places secrets.
+      #
+      # This used to pin `python3.withPackages [pyyaml]` as well, because the
+      # graph checker and the composer were python programs that needed PyYAML
+      # to read role metadata. Both are task files now, and Ansible brings its
+      # own YAML reader, so there is no interpreter to pin. Plain python3 stays
+      # for the person in the shell, not for the fleet.
       ansible
-      (python3.withPackages (ps: [ps.pyyaml]))
+      python3
 
       # The fleet CLI, same program as `nix run .#fleet`.
       fleetCli
 
       # A real program, not a shellHook alias. An alias exists only in an
-      # interactive shell, so `nix develop -c fleet-check` could not find one.
-      # The checker also runs from the repo's ansible/playbook.yml, which has
-      # no terminal for the same reason. It is defined below, so the dev shell
-      # and the playbook run the same program.
+      # interactive shell, so `nix develop -c fleet-check` could not find one,
+      # and neither could a script. It is defined below.
       fleetCheck
     ];
 
-    # The graph checker, as a program instead of a loose script. It is on
-    # fleetCli's PATH as well as in the dev shell, because the fleet role's
-    # ../tasks/check.yml needs an interpreter that can import PyYAML, and it
-    # used to guess at one. That file records both guesses and how each failed.
-    # A packaged wrapper carries its own interpreter, so nothing is left to
-    # work out.
+    # The graph checks, under the name the dev shell has always offered.
     #
-    # The optional argument is the repo root. That way a caller which already
-    # knows it, like the playbook with its flake_dir, does not depend on cwd
-    # being inside the work tree.
+    # They are the fleet's own `check` operation now, in
+    # ../tasks/graph/, so this is a one-line wrapper rather than a second
+    # program. It used to carry its own python interpreter, because the checker
+    # was a loose script and ../tasks/check.yml had to stop guessing at an
+    # interpreter that could import PyYAML. There is no script and no
+    # interpreter to carry.
+    #
+    # `fleet check` runs the whole gate: it renders this flake root, compiles
+    # ./composed.nix, runs the graph checks and evaluates every host. That is
+    # MORE than the old `fleet-check`, which ran the graph checks against
+    # whatever was already in the tree. It is also the only honest answer now,
+    # because the checks and the compiler are steps of one operation.
+    #
+    # The optional argument is the repo root, which is what it always was. The
+    # CLI takes it as FLEET_DIR, so a caller that already knows the root does
+    # not depend on cwd being inside the work tree.
     fleetCheck = pkgs.writeShellApplication {
       name = "fleet-check";
-      runtimeInputs = with pkgs; [
-        git
-        (python3.withPackages (ps: [ps.pyyaml]))
-      ];
+      runtimeInputs = [fleetCli];
       text = ''
-        root=''${1:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}
-        exec python3 "$root/ansible/check_graph.py" "$root"
+        if [[ -n ''${1:-} ]]; then
+          FLEET_DIR=$1
+          export FLEET_DIR
+          shift
+        fi
+        exec fleet check "$@"
       '';
     };
 
@@ -214,8 +248,8 @@
     # argument parser and one place the operation list comes from, the role's
     # task directory.
     #
-    # Why a Nix package and not only a script: then ansible, python-with-pyyaml
-    # and nixos-anywhere come from this flake's pins for everyone who runs it,
+    # Why a Nix package and not only a script: then ansible and nixos-anywhere
+    # come from this flake's pins for everyone who runs it,
     # including `nix run` from a clean checkout with nothing installed. Why
     # also a script: a checkout that is not using Nix tooling can still run it.
     #
@@ -229,10 +263,6 @@
         ansible
         git
         nix
-        (python3.withPackages (ps: [ps.pyyaml]))
-        # So ../tasks/check.yml finds the checker as a program, on every path
-        # that reaches the playbook through this CLI.
-        fleetCheck
       ];
       text = ''
         # Use the working tree, not the store copy. An operator edits
@@ -304,17 +334,25 @@
       '';
     };
   in {
-    nixosConfigurations =
-      nixpkgs.lib.mapAttrs
-      (name: _:
-        nixpkgs.lib.nixosSystem {
-          specialArgs = {inherit inputs;};
-          modules = [home-manager.nixosModules.home-manager] ++ fleet.compose name;
-        })
-      fleet.hostSpecs;
+    # One named system target per host, rendered from the inventory's deploy
+    # hosts. `nix build .#nixosConfigurations.<host>...` was always the way in;
+    # now the attribute is written here rather than produced by a mapAttrs over
+    # an attrset of empty records.
+    #
+    # The attribute name is the host's `nix_attr`, which is also the name of
+    # its ansible/inventory/host_vars/<name>.yml, and
+    # ../tasks/graph/export.yml refuses an inventory host whose `nix_attr` is
+    # not a fleet host, or a fleet host no inventory host deploys. So the two
+    # sides of that name cannot drift apart.
+    nixosConfigurations.nixos = nixpkgs.lib.nixosSystem {
+      specialArgs = {inherit inputs;};
+      modules =
+        [home-manager.nixosModules.home-manager]
+        ++ fleet.modulesByHost.nixos;
+    };
 
-    # ./composed.nix's own `export`. ansible/check_graph.py reads this instead
-    # of parsing .nix, because the only reliable reader of Nix is Nix.
+    # ./composed.nix's own `export`. ../tasks/graph/export.yml reads this
+    # instead of parsing .nix, because the only reliable reader of Nix is Nix.
     fleetExport = fleet.export;
 
     # The two programs this flake builds, so `nix run` and `nix build` reach
@@ -335,32 +373,30 @@
     };
 
     # The simplest way to drive the fleet. Run it from the top of the repo.
-    # `F` is this directory, written so that Nix reads it as a path. An
-    # absolute path does that, and so does a relative one with a dot and a
-    # slash in front. What does NOT work is the bare relative path: with more
-    # than one segment it is read as a registry short name, and Nix reports
-    # `GitHub URL 'flake:ansible/roles/fleet/files' is invalid`.
     #
-    #   F=$PWD/ansible/roles/fleet/files
-    #   nix run "$F#fleet"                    gate, then one switch per host
+    #   F=path:$PWD/ansible/roles/fleet/files
+    #   nix run "$F#fleet"                     gate, then one switch per host
     #   nix run "$F#fleet" -- switch nixos
-    #   nix run "$F#fleet" -- install build01  (WIPES THAT HOST'S DISK)
+    #   nix run "$F#fleet" -- install build01   (WIPES THAT HOST'S DISK)
     #
     # It needs no dev shell, no ansible on PATH, and no roles_path to get
     # right.
     #
-    # These used to carry `?submodules=1`, which did two jobs at once. It
-    # pulled `pkg/`'s submodule into the flake's source, and the query was also
-    # what stopped a bare relative path being read as a registry name. With the
-    # submodule gone, only the second job is left, and naming the path as a
-    # path does it. ./README.md has the measured table of which forms agree.
+    # THE `path:` SCHEME IS REQUIRED, and it is the only form that works now.
+    # ./flake.nix is generated and is not tracked, and every git flakeref reads
+    # only TRACKED files, so each one fails on this very file:
     #
-    # It is spelled out instead of written as `.#fleet`, because the repo root
-    # is not a flake. From there, `nix run .#fleet` gives
+    #   error: Path 'ansible/roles/fleet/files/flake.nix' does not exist in
+    #          Git repository ... git add "..."
     #
-    #   error: path "…/hlconv" is not part of a flake
+    # A bare absolute path, and a relative one with a dot and a slash in
+    # front, are both GIT forms: Nix walks up to the git root and works out
+    # `dir=` itself. `path:` is what tells it to read the directory as it sits
+    # on disk. ./README.md has the measured table.
     #
-    # and `.#fleet` works only with this directory as cwd.
+    # It is spelled out instead of written as `path:.`, because the repo root
+    # is not a flake, and `#fleet` on its own works only with this directory as
+    # cwd.
     apps.${system} = {
       fleet = {
         type = "app";
@@ -379,8 +415,27 @@
         # Run from the working tree, not the flake's store copy. An operator
         # edits these files and expects the next run to read them.
         hlconv_root=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
-        alias deploy="$hlconv_root/ansible/roles/cicd/files/deploy.sh"
-        alias fmt="$hlconv_root/ansible/roles/cicd/files/format.sh"
+
+        # `deploy` and `fmt` are the cicd role's two operations, which used to
+        # be two bash scripts under ansible/roles/cicd/files/ that these
+        # aliases pointed straight at. They are task files now
+        # (ansible/roles/cicd/tasks/), so the aliases enter the role the same
+        # way ansible/cicd.yml does.
+        #
+        # Each one has to cd first. ansible.cfg's `inventory` is relative to
+        # the file's own directory, so an ansible-playbook started anywhere
+        # else finds no inventory.
+        #
+        # The role's defaults are the forms that CHANGE NOTHING, so the
+        # changing form is spelled out here rather than defaulted into the
+        # role. `deploy` and `fmt` act, `deploy-n` and `fmt-c` report. That
+        # pair used to be `deploy` plus `-n`, and `fmt` plus `-c`, parsed by
+        # the scripts' own `getopts`.
+        hlconv_play="(cd \"$hlconv_root/ansible\" && ansible-playbook cicd.yml"
+        alias deploy="$hlconv_play --tags deploy -e cicd_deploy_check=false)"
+        alias deploy-n="$hlconv_play --tags deploy)"
+        alias fmt="$hlconv_play --tags format -e cicd_format_check=false)"
+        alias fmt-c="$hlconv_play --tags format)"
         # This hides the `tree` binary in devTools, on purpose, exactly the
         # way `fmt` hides coreutils' own. The bare name should mean THIS
         # repo's tree. `tree` still DRAWS it: `--fromfile` reads a list of
@@ -417,12 +472,12 @@
 
         echo "hlconv dev shell: ${nixpkgs.lib.concatMapStringsSep ", " nixpkgs.lib.getName devTools}"
         echo "  deploy             update THIS machine, through the fleet's switch"
-        echo "  deploy -y          the same, without the confirmation"
-        echo "  deploy -h          what it hands to the fleet, and what it keeps"
+        echo "  deploy -e cicd_deploy_confirm=false   the same, no confirmation"
+        echo "  deploy-n           gate, build and diff it; switch nothing"
         echo "  fmt                format every Nix and shell file in this worktree"
-        echo "  fmt -c             check formatting without writing"
+        echo "  fmt-c              check formatting without writing"
         echo "  tree [-L N]        this workspace as a file tree, from git ls-files"
-        echo "  fleet-check        graph checks across the Ansible/Nix boundary"
+        echo "  fleet-check        the fleet's gate: compose, graph checks, evaluate"
         echo
         echo "  fleet              gate, then secrets/switch/health per host"
         echo "  fleet check        gate only, touches nothing"
@@ -432,7 +487,7 @@
         echo "  fleet -h           all of them"
         echo
         echo "  Without this shell, from the repo root:"
-        echo "    nix run \"\$PWD/ansible/roles/fleet/files#fleet\" -- check"
+        echo "    nix run \"path:\$PWD/ansible/roles/fleet/files#fleet\" -- check"
         echo
         echo "Nothing is applied to this machine until you run 'deploy'."
       '';
@@ -440,8 +495,8 @@
 
     # Alejandra is also what the editors format with. nix-ide's formatterPath
     # in ./features/dev/home.nix and nvf's Nix formatter both point at it, so
-    # `nix fmt`, the cicd role's format.sh, and a save in either editor all
-    # agree.
+    # `nix fmt`, the cicd role's `format` operation, and a save in either
+    # editor all agree.
     formatter.${system} = pkgs.alejandra;
   };
 }

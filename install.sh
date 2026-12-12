@@ -3,10 +3,10 @@
 # It works on a host with no Nix yet.
 #
 # The dev shell is where the tools live: ansible, nixos-anywhere, mkpasswd,
-# alejandra, shfmt, nil, statix, deadnix, nix-tree. It aliases `deploy` to the
-# cicd role's files/deploy.sh and `fmt` to its files/format.sh, and it puts
-# `fleet` and `fleet-check` on PATH for the orchestration in ./ansible. So
-# getting into the shell is all this script has to do. If Nix is already there,
+# alejandra, shfmt, nil, statix, deadnix, nix-tree. It aliases `deploy` and
+# `fmt` to the cicd role's two operations, and it puts `fleet` and
+# `fleet-check` on PATH for the orchestration in ./ansible. So getting into the
+# shell is all this script has to do. If Nix is already there,
 # this is just a wrapper around `nix develop`.
 #
 # The SHELL ITSELF prints the current list, and that is the copy to trust. This
@@ -27,7 +27,7 @@
 # `d` IS THE ONE EXCEPTION, and that is the whole point of it. Instead of a
 # shell, it runs the deploy and skips the confirmation. So it activates a new
 # system generation on this machine with nothing else asked. It is the
-# hands-off version of what the shell's `deploy -y` alias does by hand.
+# hands-off version of what the shell's `deploy` alias does by hand.
 #
 # For what any of this is, start at ./README.md. This script sits at the top of
 # the repo, above the flake it opens.
@@ -37,10 +37,13 @@
 # exec'd straight away, so aliases do NOT apply. Spell the path out, or name
 # something that is a real program in the shell:
 #
-#   ./install.sh -- ansible/roles/cicd/files/deploy.sh -h   (what `deploy -h` aliases to)
-#   ./install.sh -- ansible/roles/cicd/files/format.sh -c   (what `fmt -c` aliases to)
+#   ./install.sh -- bash -c \
+#     'cd ansible && ansible-playbook cicd.yml --tags format'
+#                                        (what `fmt-c` aliases to)
 #   ./install.sh -- bash -c 'git ls-files | tree --fromfile -a -L 2'
-#                                                          (what `tree -L 2` aliases to)
+#                                        (what `tree -L 2` aliases to)
+#   ./install.sh -- ansible-doc -t role -r ansible/roles cicd
+#                                        (what the two cicd operations take)
 #   ./install.sh -- fleet-check
 #
 # This `-- <command>` form is how a caller with no terminal, like CI or an
@@ -62,40 +65,43 @@ set -euo pipefail
 # subdirectory, not at the checkout.
 #
 # We find the subdirectory instead of naming it here, using the rule and the
-# reasons in ansible/roles/cicd/files/lib/flake.sh. The fleet's root flake is
-# the one whose directory HOLDS all the others, and real confusion is a hard
-# failure, not a guess. This is an INLINE COPY of that function on purpose,
-# rather than a `.` of it, because this is the bootstrap. It runs before Nix
-# exists, and so before check_graph.py's python exists, and it cannot depend on
-# sourcing a sibling out of a tree it may not fully have yet. The fallback
-# below is for a tarball with no git.
+# reasons in ansible/roles/fleet/tasks/graph/flake.yml: the flake root is the
+# directory of the ONE tracked flake.lock. The fleet pins everything from one
+# lock, which is why there is exactly one, and real confusion is a hard failure
+# rather than a guess.
+#
+# The lock is the marker because flake.nix is not. Ten tracked flake.nix files
+# exist, this flake and the nine features, so that name picks out no single
+# directory. A feature declares no inputs and so has no lock of its own, which
+# leaves exactly one tracked flake.lock. The rule used to be nesting over
+# tracked `*flake.nix`: the root flake was the one whose directory held all the
+# others. That works again, now that the root flake is back in git, but it
+# needs a containment test where this needs a filename.
+#
+# This is the LAST remaining second copy of the rule, and it is kept on
+# purpose, because this is the bootstrap. It runs before Nix exists, and so
+# before the ansible this flake pins exists, so it cannot ask the graph checks
+# and it cannot read the inventory that declares the answer. There used to be a
+# third copy, in bash, in the cicd role's files/lib/flake.sh, with a graph
+# check comparing it against a fourth in python. Those are task files now and
+# read `flake_subdir` straight from the inventory. The fallback below is for a
+# tarball with no git.
 REPO_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 discover_flake_subdir() {
-  local -a dirs=() roots=()
-  local f d o nested
+  local -a locks=()
+  local f
   while IFS= read -r f; do
     [[ -n $f ]] || continue
-    d=${f%flake.nix}
-    dirs+=("${d%/}")
-  done < <(git -C "$REPO_DIR" ls-files -- '*flake.nix' ':!:lab/*' 2>/dev/null)
-  ((${#dirs[@]})) || return 0 # not a git tree, or nothing staged yet
-  for d in "${dirs[@]}"; do
-    nested=0
-    for o in "${dirs[@]}"; do
-      if [[ $d != "$o" && $d/ == "$o"/* ]]; then
-        nested=1
-        break
-      fi
-    done
-    ((nested)) || roots+=("$d")
-  done
-  if ((${#roots[@]} == 1)); then
-    printf '%s\n' "${roots[0]}"
+    locks+=("$f")
+  done < <(git -C "$REPO_DIR" ls-files -- '*flake.lock' ':!:lab/*' 2>/dev/null)
+  ((${#locks[@]})) || return 0 # not a git tree, or nothing committed yet
+  if ((${#locks[@]} == 1)); then
+    dirname -- "${locks[0]}"
     return 0
   fi
-  printf '\033[1;31merror:\033[0m %s tracked top-level flake.nix outside lab/, so which one is the fleet'\''s is ambiguous:\n' \
-    "${#roots[@]}" >&2
-  printf '  %s\n' "${roots[@]}" >&2
+  printf '\033[1;31merror:\033[0m %s tracked flake.lock outside lab/, so which directory is the fleet'\''s flake root is ambiguous:\n' \
+    "${#locks[@]}" >&2
+  printf '  %s\n' "${locks[@]}" >&2
   return 1
 }
 if [[ -z ${FLAKE_SUBDIR:-} ]]; then
@@ -122,9 +128,10 @@ assume_yes=0 no_install=0 deploy=0
 while [[ $# -gt 0 ]]; do
   case $1 in
     # This is a subcommand, not a flag, and the only one. It replaces the
-    # shell instead of setting it up. Everything after it belongs to
-    # deploy.sh, so this breaks the loop the way `--` does. `./install.sh d -n`
-    # is a dry run, and the -y below is still passed.
+    # shell instead of setting it up. Everything after it is handed to
+    # ansible-playbook, so this breaks the loop the way `--` does.
+    # `./install.sh d -e cicd_deploy_check=true` is a dry run, and the
+    # no-confirmation setting below is still passed.
     d)
       deploy=1
       shift
@@ -147,7 +154,13 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-[[ -f $FLAKE_DIR/flake.nix ]] || die "flake.nix not found in $FLAKE_DIR"
+# Both of these are tracked, so a checkout has them. flake.nix used to be
+# generated, which meant a fresh checkout had none and this script carried a
+# pinned `nix-shell` to render one before it could open the real shell. See
+# ansible/roles/fleet/files/flake.nix, on why that went.
+[[ -f $FLAKE_DIR/flake.nix ]] || die "no flake.nix in $FLAKE_DIR"
+[[ -f $FLAKE_DIR/flake.lock ]] \
+  || die "no flake.lock in $FLAKE_DIR, so nothing pins this fleet's tools"
 
 # This flake's devShell exists only for x86_64-linux. Say so now, instead of
 # failing after a 30 MB installer download.
@@ -205,36 +218,38 @@ install_nix() {
 load_nix || install_nix
 log "Using $(nix --version 2>/dev/null || echo nix)"
 
-# A git flake sees only tracked files. So an untracked flake.nix makes `nix
-# develop` fail with "path does not exist", or evaluate something stale.
-if git -C "$REPO_DIR" rev-parse --is-inside-work-tree &>/dev/null \
-  && ! git -C "$REPO_DIR" ls-files --error-unmatch \
-    "$FLAKE_SUBDIR/flake.nix" &>/dev/null; then
-  log "Staging flake.nix (git flakes ignore untracked files)"
-  git -C "$REPO_DIR" add -- "$FLAKE_SUBDIR/flake.nix"
-fi
-
-# This comes before the general branch below, because we reach the deploy
-# script by full path rather than as a command in the shell. The dev shell
-# offers it as an ALIAS (see flake.nix, `alias deploy=`), and an alias does not
-# exist for `nix develop -c`. That is the same reason the header's examples
-# spell the path out.
+# This comes before the general branch below, because the deploy is spelled out
+# here rather than reached as a command in the shell. The dev shell offers it as
+# an ALIAS (see flake.nix, `alias deploy=`), and an alias does not exist for
+# `nix develop -c`. That is the same reason the header's examples spell their
+# commands out.
 #
-# We still run it inside the dev shell, even though it would work outside one.
-# deploy.sh needs nothing but Nix and does the rest through `nix run`. Keeping
-# it inside makes `./install.sh d` exactly "open the shell, run deploy -y", so
-# there is no second environment to think about when something misbehaves.
+# It used to exec a script, ansible/roles/cicd/files/deploy.sh, by full path.
+# That operation is a task file now, so this enters it the way
+# ansible/cicd.yml does. The two `-e` settings are what the script's `-y` was:
+# really switch, and do not stop to ask. The role defaults to neither, because
+# a prompt protects a person at a terminal and protects a hands-off run not at
+# all.
+#
+# We still run it inside the dev shell, even though the fleet CLI it reaches
+# needs nothing but Nix. Keeping it inside makes `./install.sh d` exactly "open
+# the shell, run deploy", so there is no second environment to think about when
+# something misbehaves. It also means `ansible-playbook` is the flake's.
 if ((deploy)); then
-  DEPLOY_SH="$REPO_DIR/ansible/roles/cicd/files/deploy.sh"
-  [[ -x $DEPLOY_SH ]] || die "deploy script not found or not executable: $DEPLOY_SH"
+  [[ -f $REPO_DIR/ansible/cicd.yml ]] \
+    || die "no ansible/cicd.yml in $REPO_DIR, so there is no deploy to run"
   log "Deploying this machine, skipping the switch confirmation"
-  exec nix "${NIX_FLAGS[@]}" develop "$FLAKE_DIR" -c "$DEPLOY_SH" -y "$@"
+  # cd first: ansible.cfg's `inventory` is relative to its own directory.
+  exec nix "${NIX_FLAGS[@]}" develop "path:$FLAKE_DIR" -c bash -c \
+    'cd "$1"/ansible && shift && exec ansible-playbook cicd.yml --tags deploy \
+       -e cicd_deploy_check=false -e cicd_deploy_confirm=false "$@"' \
+    bash "$REPO_DIR" "$@"
 fi
 
 if [[ $# -gt 0 ]]; then
   log "Running in the dev shell: $*"
-  exec nix "${NIX_FLAGS[@]}" develop "$FLAKE_DIR" -c "$@"
+  exec nix "${NIX_FLAGS[@]}" develop "path:$FLAKE_DIR" -c "$@"
 fi
 
 log "Entering dev shell ($FLAKE_DIR); exit to return"
-exec nix "${NIX_FLAGS[@]}" develop "$FLAKE_DIR"
+exec nix "${NIX_FLAGS[@]}" develop "path:$FLAKE_DIR"

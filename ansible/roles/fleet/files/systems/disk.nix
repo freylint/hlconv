@@ -3,7 +3,7 @@
 #
 # It is wired in by name, not by import. `systems: disk:` in
 # ../../meta/units.yml is this unit's hand-written data.
-# ../../../../compile_manifest.py works that into the generated composer
+# ../../templates/composed.nix.j2 works that into the generated composer
 # ../composed.nix, and the composer imports this file by path. For why a system
 # is a plain module and not a flake, see ../flake.nix, on its `inputs` block.
 #

@@ -7,7 +7,7 @@
   # `requires` are written in ../../../meta/units.yml under
   # `features: openclaw:`. That includes why a user service which has to outlive
   # the login session asks for `linger`. The contract is the closed schemas in
-  # ../../../../../compile_manifest.py.
+  # ../../../vars/main.yml.
   outputs = _: {
     fleetFeature = _: {
       module = ./home.nix;

@@ -6,7 +6,7 @@
   # A feature flake declares only `module`. This feature's `units` and its
   # `requires`, which are the capabilities tier 1 grants it, are written in
   # ../../../meta/units.yml under `features: gaming:`, each with its reason.
-  # The contract is the closed schemas in ../../../../../compile_manifest.py.
+  # The contract is the closed schemas in ../../../vars/main.yml.
   outputs = _: {
     fleetFeature = _: {
       module = ./home.nix;

@@ -6,10 +6,11 @@
 #
 # This is deliberately not an Ansible var a host can override. It lives in
 # group_vars only because that is where a reader expects a fleet-wide fact. The
-# compiler (../../compile_manifest.py) reads this file and nothing else, and it
-# never merges host vars into it. So Ansible's own precedence rules do not
-# apply here: a host_vars entry called `fleet_policy` would be ignored. And a
-# host has no option left for any of this, so it cannot drift.
+# composer (../../roles/fleet/tasks/compose/load.yml) reads this file and
+# nothing else, and it never merges host vars into it. So Ansible's own
+# precedence rules do not apply here: a host_vars entry called `fleet_policy`
+# would be ignored. And a host has no option left for any of this, so it cannot
+# drift.
 #
 # Measured: of the five architectures tested, only the ones that made
 # fleet-wide rules into constructor arguments scored 2/2 on the drift test. The

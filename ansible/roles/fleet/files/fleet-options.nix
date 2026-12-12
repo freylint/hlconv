@@ -4,8 +4,8 @@
 # options. ./systems/base.nix and ./systems/tweaks.nix read them, and
 # ./composed.nix and the capability bus inside it write them. The file used to
 # sit next to the composer in a fleet/ directory that no longer exists. The
-# composer dissolved into ../../../compile_manifest.py, and this file stayed,
-# because declaring an option is not composition.
+# composer dissolved into ../tasks/compose/ and ../templates/composed.nix.j2,
+# and this file stayed, because declaring an option is not composition.
 #
 # These options let ./systems/base.nix and ./systems/tweaks.nix stop naming
 # lower tiers. Each one replaces something that used to be hard-coded:

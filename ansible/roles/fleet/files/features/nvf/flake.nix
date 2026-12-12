@@ -9,7 +9,7 @@
   # `extraHomeModules` is written in ../../../meta/units.yml under
   # `features: nvf:` as a dotted attribute path, and the generated composer
   # (../../composed.nix) resolves it against the root flake's inputs. The
-  # contract is the closed schemas in ../../../../../compile_manifest.py.
+  # contract is the closed schemas in ../../../vars/main.yml.
   outputs = _: {
     fleetFeature = _: {
       module = ./home.nix;

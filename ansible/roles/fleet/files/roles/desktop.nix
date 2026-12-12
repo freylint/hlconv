@@ -8,8 +8,8 @@
 # Unlike a feature or a system, a role never had a `module`, so it has nothing
 # left to declare here.
 #
-# This file still exists on purpose. The compiler
-# (../../../../compile_manifest.py) checks the files on disk under ../roles
+# This file still exists on purpose. The composer
+# (../../tasks/compose/resolve.yml) checks the files on disk under ../roles
 # against the `roles:` entries in the YAML, both ways. And the generated
 # composer, ../composed.nix, imports this file and forces the result through
 # `export.kernelByRole`. So an empty role is still something that has to exist

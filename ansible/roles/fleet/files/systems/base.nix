@@ -13,10 +13,10 @@
 #
 # This file is wired in by NAME, not by import. `systems: base:` in
 # ../../meta/units.yml is this unit's hand-written data.
-# ../../../../compile_manifest.py works that into the generated composer
+# ../../templates/composed.nix.j2 works that into the generated composer
 # ../composed.nix, and the composer imports this file by path. For why a system
 # is a plain module and not a flake, see ../flake.nix, on its `inputs` block.
-# The contract is the closed schemas in ../../../../compile_manifest.py.
+# The contract is the closed schemas in ../../vars/main.yml.
 {
   config,
   lib,

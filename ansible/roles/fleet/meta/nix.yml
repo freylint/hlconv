@@ -1,28 +1,46 @@
-# ../../../check_graph.py reads this file. Ansible does not.
+# ../tasks/graph/roles.yml reads this file. Ansible's own role machinery
+# does not.
 #
 # This file's one claim is `composes: true`, and it now points the other way
-# round from how it started: this role renders the deployed flake root. The
-# `check` operation templates ../templates/flake.nix.j2 into
-# ../files/flake.nix, using the `fleet_units` list in
-# ../../../inventory/hosts.yml, before the gate stages the work tree. So
-# Ansible writes the flake's unit wiring, and nobody keeps it up by hand.
-# check_graph.py's check (3) makes sure this line and the files agree both
+# round from how it started. This role renders the composition itself, and the
+# `check` operation does it before anything evaluates:
+#
+#   ../templates/composed.nix.j2  -> ../files/composed.nix, from ./units.yml,
+#                                    ./capabilities.yml and the inventory's
+#                                    group_vars and host_vars
+#
+# So Ansible writes the composition, and nobody keeps it up by hand.
+#
+# ../files/flake.nix was a second generated half until it stopped being one.
+# All its template varied was two literal lists -- the feature inputs and one
+# `nixosConfigurations` target per host -- and that file's own header records
+# what generating them cost.
+# The graph checks' check (3) makes sure this line and the files agree both
 # ways. So `composes: true` with no templates/ is an error, and so is
 # `composes: false` next to a template that renders a .nix.
 #
-# Here is the floor: Ansible cannot compose all of it. The capability bus in
-# ../meta/capabilities.yml stays in Nix, because each capability's `apply` is a
+# Here is the floor, and it is lower than it was. What cannot leave Nix is a
+# capability's `config:` snippet in ./capabilities.yml: each one is a
 # *function* of whatever it grants to, and a function cannot be written into
-# YAML. The guard, the closed schemas in ../../../compile_manifest.py, and the
-# module-list assembly in ../files/composed.nix all stay with it.
+# YAML. ../templates/composed.nix.j2 pastes each snippet word for word and
+# never reads it, so Nix is still the only thing that reads it as Nix. The
+# three helpers in the generated composer stay for the same reason: they work
+# on Nix values.
 #
-# For the measured cost in full, see ../../../../README.md ("The known cost,
-# kept because it was measured").
+# Everything else moved. The closed schemas are ../vars/main.yml, the shape
+# checks are ../tasks/compose/validate.yml, and the module list is assembled
+# by ../templates/composed.nix.j2. The guard did not move and has no
+# replacement: it traced a definition back to the file that wrote it, with
+# Nix's own `definitionsWithLocations`, and nothing outside Nix can do that.
+#
+# The cost of that is one generated file per half, and both are reviewed the
+# same way: `git diff` on ../files/flake.nix and ../files/composed.nix is where
+# you read what a change to the YAML did.
 tier: orchestration
 composes: true
 
-# check_graph.py checks this list against the task files on disk, the entry
-# points in meta/argument_specs.yml, and the tasks_from: names in
-# ../../../playbook.yml. So an operation that is in three of those four places
-# is an error, rather than a half-wired command.
+# ../tasks/graph/operations.yml holds this list against the task files on disk,
+# the entry points in meta/argument_specs.yml, and the tasks_from: names in
+# ../../../playbook.yml. So an operation that is in three of those four
+# places is an error, rather than a half-wired command.
 operations: [check, secrets, switch, health, install]
