@@ -9,14 +9,15 @@
 # ../files/roles/desktop.nix, imported by path from the generated composer. So
 # neither has a `module` path left to carry.
 #
-# The set of keys is closed by ../../../compile_manifest.py. That compiler
-# turns this file into the generated composer ../files/composed.nix, and it
-# refuses a key it does not know, listing the ones it does. Read this file
-# alongside ./capabilities.yml and ./nix.yml. Ansible reads none of the three.
+# The set of keys is closed by ../vars/main.yml, and ../tasks/compose/ turns
+# this file into the generated composer ../files/composed.nix. An unknown key
+# is an error that lists the known ones. Read this file alongside
+# ./capabilities.yml and ./nix.yml. Ansible's own role machinery reads none of
+# the three; this role's own tasks read all three.
 #
 # LEAVE A KEY OUT rather than writing an empty list. The defaults live in
-# ../../../compile_manifest.py. An empty list here would be a second place a
-# default lives, and nothing could tell it from a list somebody meant.
+# ../vars/main.yml. An empty list here would be a second place a default
+# lives, and nothing could tell it from a list somebody meant.
 #
 # An `extraHomeModules` or `extraModules` entry is a DOTTED ATTRIBUTE PATH into
 # the root flake's `inputs`. So `nvf.homeModules.default` means
@@ -67,6 +68,27 @@ features:
     # ./capabilities.yml spreads over `accounts` rather than `requesters`. A
     # feature is not a person, and only a person can linger.
     requires: [linger]
+
+  sunshine:
+    # Tier 5. Sunshine, the game-stream host a Moonlight client connects to.
+    #
+    # No `units` here, and that is a decision rather than an omission. The
+    # `units` list feeds the GameMode CPUWeight hook in
+    # ../files/systems/tweaks.nix, which drops a unit to CPUWeight=20 while a
+    # game is running. Sunshine is the one service on this host that must NOT
+    # give way to a game: while you are playing, it is the thing encoding and
+    # sending the frames, so starving it starves the stream it exists to
+    # serve. `openclaw` lists its service for the opposite reason, and `vpn`
+    # lists none because its app is a window rather than a daemon.
+    #
+    # The request below is everything this feature is. Sunshine is a
+    # machine-wide daemon with a per-session user unit, and a tier-5 module
+    # may not write any of what it needs: a setcap wrapper for KMS capture,
+    # nine firewall holes, uinput and an mDNS responder. Those are the
+    # `sunshine_host` capability in ./capabilities.yml, which reads as the
+    # privilege surface it is. Because a grant is derived from its requesters,
+    # taking this feature off the last account turns the daemon off with it.
+    requires: [sunshine_host]
 
   vpn:
     # Tier 5. The Proton VPN desktop app.
@@ -120,8 +142,8 @@ roles:
     #
     # There used to be `kiosk` and `server` roles next to this one, for
     # machines that do not exist. Removing them is safe, because needing one
-    # again fails loudly: ../../../check_graph.py refuses a host whose role has
-    # no kernel, and names the roles it knows. The go-through-the-role step
+    # again fails loudly: ../tasks/graph/export.yml refuses a host whose role
+    # has no kernel, and names the roles it knows. The go-through-the-role step
     # stays even with one entry, because that step is what does the work. A
     # host picks a role, not a kernel, so it has no kernel name it could use to
     # drift.
@@ -177,8 +199,8 @@ roles:
     # This is per role, not fleet-wide. Before that, a headless builder was
     # working out a background-unit list naming Firefox and a KDE notifier,
     # neither of which it runs, for a hook only the desktop role installs. The
-    # default in ../../../compile_manifest.py is the empty list, so a role with
-    # no entry gets none. That is why only `desktop` needs one.
+    # default in ../vars/main.yml is the empty list, so a role with no entry
+    # gets none. That is why only `desktop` needs one.
     backgroundUnits:
       - app-firefox@*.service
       - waybar.service

@@ -4,14 +4,15 @@
 # for the `apply` bodies. Each body is a Nix *function* of whatever it grants
 # to, and a function cannot be written into YAML. It is one file now. A body is
 # carried as `config:`, a Nix snippet. That is text, which YAML holds fine, and
-# ../../../compile_manifest.py pastes it word for word into the generated
-# composer, ../files/composed.nix, where it is applied to the requesters the
-# compiler worked out. Nothing parses the snippet on the way through. Nix is
-# still the only thing that reads it as Nix.
+# ../templates/composed.nix.j2 pastes it word for word into the generated
+# composer, ../files/composed.nix, where it is applied to the requesters
+# ../tasks/compose/host.yml worked out. Nothing parses the snippet on the way
+# through. Nix is still the only thing that reads it as Nix.
 #
-# ./nix.yml already set the pattern for a file in meta/ that Ansible does not
-# read. Ansible checks meta/main.yml against a closed schema, so graph metadata
-# has to live in its own file.
+# ./nix.yml already set the pattern for a file in meta/ that Ansible's own role
+# machinery does not read. Ansible checks meta/main.yml against a closed
+# schema, so graph metadata has to live in its own file. This role's tasks read
+# both.
 #
 # A `config:` snippet is a function of `{requesters, accounts, ...}`:
 #
@@ -112,8 +113,8 @@ capabilities:
     # One account only. The generated drop-in names a single user, so two
     # requesters would quietly mean "whichever one sorts first". That used to
     # be a NixOS `assertions` entry inside this body. It is a compile-time
-    # error in ../../../compile_manifest.py now, which is strictly earlier. The
-    # compiler knows the requesters, so a second one fails the gate instead of
+    # error in ../tasks/compose/host.yml now, which is strictly earlier. The
+    # composer knows the requesters, so a second one fails the gate instead of
     # the rebuild. This does not change the derivation, because an assertion
     # that passes never reached it.
     config: |
@@ -154,3 +155,56 @@ capabilities:
         lib.mkMerge (
           map (u: {users.users.${u}.extraGroups = ["networkmanager"];}) accounts
         )
+
+  sunshine_host:
+    tier: 1
+    description: the Sunshine game-stream daemon, plus the system access it needs to capture a screen
+    # This is the `graphics_32bit` case, not the `gamemode` one: a machine-wide
+    # switch that ignores both arguments. There is nothing per-person to hand
+    # out. nixpkgs' module
+    # (nixos/modules/services/networking/sunshine.nix) defines ONE
+    # `systemd.user.services.sunshine`, wanted by `graphical-session.target`,
+    # and a systemd user unit is a per-session template with no per-account
+    # switch in it. Access to uinput comes from the udev `uaccess` tag on the
+    # active seat, not from a group, so there is no `extraGroups` to grant
+    # either. ../files/features/sunshine/home.nix writes down what that leaves
+    # open.
+    #
+    # Four things this turns on, and they are the reason a feature cannot do it
+    # itself. Read this as the privilege surface, because that is what it is:
+    #
+    #   capSysAdmin   a setcap wrapper on the sunshine binary, carrying
+    #                 cap_sys_admin+p. Without it there is no DRM/KMS screen
+    #                 capture, which on a Wayland session is the only way a
+    #                 frame gets grabbed. This host runs niri
+    #                 (../files/systems/desktop.nix).
+    #   openFirewall  nine ports, derived from `settings.port` (47989): TCP
+    #                 47984, 47989, 47990 and 48010, UDP 47998 to 48000, 48002
+    #                 and 48010. ../files/systems/base.nix leaves the firewall
+    #                 on and opens nothing, so these are the only holes in it
+    #                 -- with one more that is easy to miss. Measured on the
+    #                 composed host, the UDP list is
+    #                 [5353 47998 47999 48000 48002 48010]: avahi below opens
+    #                 5353 for mDNS, so granting this is TEN holes, not nine.
+    #   uinput        `hardware.uinput.enable`, so a remote gamepad, keyboard
+    #                 and mouse reach the session as real input devices.
+    #   avahi         the module sets `services.avahi.enable` with mkDefault
+    #                 true. Nothing else in this fleet enables avahi, so
+    #                 granting this starts an mDNS responder on the LAN. That
+    #                 is how a Moonlight client finds this host by name. It is
+    #                 the one effect here that is not strictly about streaming,
+    #                 and it is written down rather than discovered.
+    #
+    # `settings` is deliberately left unset. The module's own option says what
+    # setting it costs: "If this is set, no configuration is possible from the
+    # web UI." Pairing a client happens through that web UI, so the fleet
+    # leaves it usable and sunshine keeps its own state under
+    # ~/.config/sunshine.
+    config: |
+      _: {
+        services.sunshine = {
+          enable = true;
+          capSysAdmin = true;
+          openFirewall = true;
+        };
+      }

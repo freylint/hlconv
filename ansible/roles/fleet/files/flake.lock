@@ -117,6 +117,17 @@
       },
       "parent": []
     },
+    "feature-sunshine": {
+      "locked": {
+        "path": "./features/sunshine",
+        "type": "path"
+      },
+      "original": {
+        "path": "./features/sunshine",
+        "type": "path"
+      },
+      "parent": []
+    },
     "feature-vpn": {
       "locked": {
         "path": "./features/vpn",
@@ -229,6 +240,7 @@
         "feature-gaming": "feature-gaming",
         "feature-nvf": "feature-nvf",
         "feature-openclaw": "feature-openclaw",
+        "feature-sunshine": "feature-sunshine",
         "feature-vpn": "feature-vpn",
         "home-manager": "home-manager",
         "nixpkgs": "nixpkgs",

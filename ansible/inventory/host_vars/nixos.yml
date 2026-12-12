@@ -15,8 +15,8 @@
 #
 # Everything the fleet writes lives under one key, `fleet_host`, so it cannot
 # clash with Ansible's own host vars. The compiler
-# (../../compile_manifest.py) reads nothing else out of this file. The host's
-# name is the filename without the extension, not a key.
+# (../../roles/fleet/tasks/compose/load.yml) reads nothing else out of this
+# file. The host's name is the filename without the extension, not a key.
 fleet_host:
   role: desktop
 
@@ -36,7 +36,11 @@ fleet_host:
       module: users/gen.nix
       # ORDER MATTERS. It reaches the order of the capability bus's module
       # imports, and so it reaches the derivation. Do not sort either list.
-      features: [dev, gaming, ai, claude-code, communications, nvf, openclaw, vpn]
+      # `sunshine` is appended rather than slotted in. The order of this list
+      # reaches the order of the capability bus's module imports, so moving an
+      # existing entry would move an existing grant. Appending adds one grant
+      # at the end and leaves every other one where it was.
+      features: [dev, gaming, ai, claude-code, communications, nvf, openclaw, vpn, sunshine]
       # These are requests, not grants.
       requires: [sudo_nopasswd, linger, autologin]
 
