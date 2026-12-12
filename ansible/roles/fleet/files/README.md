@@ -1,8 +1,8 @@
 # The flake at `ansible/roles/fleet/files/`
 
 This directory is the flake. It holds `flake.nix`, the tree's only
-`flake.lock`, `nixpkgs-config.nix`, `composed.nix`, `fleet-options.nix`,
-`fleet-lib.nix` and `users/`. It also holds the fleet's units, as plain Nix
+`flake.lock`, `nixpkgs-config.nix`, `fleet.nix`, `fleet-options.nix`, one
+`hosts/<name>.nix` per host and `users/`. It also holds the fleet's units, as plain Nix
 files: one directory per feature under `features/`, and one file per system and
 role under `systems/` and `roles/`. So the tree holds exactly one `flake.nix`
 and one `flake.lock`, side by side in this directory. No unit is a flake. The
@@ -23,11 +23,16 @@ one `nixosConfigurations` target per host; its own header records why that
 stopped. It is the one place a new feature is named as a flake input, because
 Nix cannot glob inputs.
 
-`composed.nix` IS generated, by the role's `check` step, from
-[`../templates/composed.nix.j2`](../templates/composed.nix.j2) and the fleet's
-YAML. Do not edit it: an edit is wiped on the next `fleet check`. It is still
-tracked, because `git diff composed.nix` is how you review a change in
-composition.
+[`hosts/`](hosts) IS generated, one file per host, by the role's `check` step,
+from [`../templates/host.nix.j2`](../templates/host.nix.j2) and the fleet's
+YAML. Do not edit those: an edit is wiped on the next `fleet check`. They are
+still tracked, because `git diff hosts/<name>.nix` is how you review a change
+to that machine.
+
+[`fleet.nix`](fleet.nix) is hand-written, and it is where the composition rules
+live: what modules a host gets, in what order, what the capability bus looks
+like, how a roster is built. A host target carries that host's data and calls
+it. Rules in the hand-written file, data in the generated ones.
 
 Everything else in here is written by hand.
 
@@ -77,9 +82,9 @@ error: Path 'ansible/roles/fleet/files/flake.nix' does not exist in Git
        repository "…/hlconv"
 ```
 
-`composed.nix` is generated too, but it is tracked, and a git flakeref does see
-a tracked file that has been modified and not staged. So the git forms came
-back the moment `flake.nix` did.
+The host targets are generated too, but they are tracked, and a git flakeref
+does see a tracked file that has been modified and not staged. So the git forms
+came back the moment `flake.nix` did.
 
 The *closure* did not move when the form did. Measured, with `flake.nix` still
 tracked, the bare path form and `path:` both gave
@@ -124,7 +129,7 @@ get right, for any kind:
 
 | kind | what it is | the contract |
 |---|---|---|
-| `systems/<name>.nix` | a plain NixOS module: a lambda over module args, the module body itself | [`composed.nix`](composed.nix) imports the file by path, so it has to exist and has to evaluate as a module. There is no output name to get right, and nothing wraps the body |
+| `systems/<name>.nix` | a plain NixOS module: a lambda over module args, the module body itself | [`fleet.nix`](fleet.nix) imports the file by path, so it has to exist and has to evaluate as a module. There is no output name to get right, and nothing wraps the body |
 | `features/<name>/home.nix` | a plain home-manager module | the same import. A feature keeps a directory of its own because its module is big enough to want neighbours, not because anything needs the extra level |
 | `roles/<name>.nix` | a file holding `{}`, an empty attrset | the same import, forced by the composer: still checked against the YAML both ways, still something that has to evaluate |
 
@@ -146,18 +151,17 @@ Everything else a unit used to declare is plain data, and plain data is written
 in Ansible now. A feature's `units`, `requires` and `extraHomeModules`, a
 system's `extraModules`, and a role's `kernel`, `systems` and `backgroundUnits`
 all live in [`../meta/units.yml`](../meta/units.yml). They reach Nix through the
-generated [`composed.nix`](composed.nix). No kind has a `module` key any more.
-The file *is* the module, for a feature as much as for a system. [`composed.nix`](composed.nix) imports it by path instead of
+generated [`hosts/`](hosts). No kind has a `module` key any more.
+The file *is* the module, for a feature as much as for a system. [`fleet.nix`](fleet.nix) imports it by path instead of
 applying an output and picking one key out of it. So the step that could name
 the wrong key is gone, not just checked. Two units used to reach into a flake
 input: nvf's home-manager module and disko's NixOS module. Both now name it in
 the YAML as a dotted attribute path into the root's `inputs`
-(`nvf.homeModules.default`), and `composed.nix` resolves it. So neither unit
+(`nvf.homeModules.default`), and `fleet.nix` resolves it. So neither unit
 takes `inputs` any more. The closed set of keys lives in
 [`../vars/main.yml`](../vars/main.yml), and
 [`../tasks/compose/validate.yml`](../tasks/compose/validate.yml) applies it. It
-refuses a key it does not know and lists the ones it does. The generated composer still
-refuses a unit that declares a key that moved.
+refuses a key it does not know and lists the ones it does.
 
 So a role has nothing left to declare. [`roles/desktop.nix`](roles/desktop.nix)
 is kept anyway, as a marker that the wiring is there. The compiler checks the
@@ -177,17 +181,24 @@ side was missing. The composer reads the YAML and the directory listing, but not
 flake.nix's input list. So a mismatch either way is a plain Nix evaluation
 error rather than a named one.
 
-## The composer is generated
+## The composition is data, and the data is generated
 
-There is no `fleet/` directory and no composer written in Nix. The whole fleet
-is static data. So
-[`../tasks/compose/`](../tasks/compose) *works out* the
-composition at compile time and
-[`../templates/composed.nix.j2`](../templates/composed.nix.j2) writes it to
-[`composed.nix`](composed.nix): one module list per host, in order, with the
-capability bus already spread over the requesters each grant came from. `git
-diff` on that file is where you review a change in composition. One part did
-not move: the options tier 1 reads. Those stay in
+There is no `fleet/` directory and no composer written in Nix. What a host
+asked for is static data. So [`../tasks/compose/`](../tasks/compose) *works it
+out* at compile time and
+[`../templates/host.nix.j2`](../templates/host.nix.j2) writes one
+[`hosts/<name>.nix`](hosts) per host: that host's systems in order, its
+accounts, and the capability bus already spread over the requesters each grant
+came from. `git diff` on one of those files is where you review a change to one
+machine.
+
+What that data MEANS is hand-written, once, in [`fleet.nix`](fleet.nix). The
+module order, the bus shape and the roster do not vary per host, so they are
+not written per host. This used to be one generated whole-fleet composer that
+re-emitted them for every host on every run, which made two thirds of the one
+file whose purpose is that `git diff` shows what a change did.
+
+One more part did not move: the options tier 1 reads. Those stay in
 [`fleet-options.nix`](fleet-options.nix), as hand-written Nix, because
 declaring an option is not composition.
 

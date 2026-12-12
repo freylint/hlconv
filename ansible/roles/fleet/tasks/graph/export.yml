@@ -4,6 +4,25 @@
 # checks read THAT rather than parsing .nix, because the only reliable reader
 # of Nix is Nix. It is also why the export exists.
 #
+# It has three keys, and which one a check reads is the check:
+#
+#   fleet.hosts     one entry per ../../files/hosts/<name>.nix, each the facts
+#                   that host's own target compiled to
+#   fleet.units     every unit file under ../../files/systems, imported
+#   fleet.features  every feature directory under ../../files/features,
+#                   imported
+#
+# The last two are directory sweeps in ../../files/flake.nix, so they are the
+# units and features that ARE there, not the ones some list says are. Reading
+# them is what forces them: a host target only names what that host uses, so a
+# unit no host picked would otherwise never be evaluated at all.
+#
+# The catalogues of what MAY be asked for -- capability names, a role's kernel,
+# what a feature requires -- are read from `fleet_plan`, because they are
+# authored in YAML and nothing in Nix knows them. The capability bodies are
+# pasted into each host's target, so capabilities.yml is the only place that
+# set exists.
+#
 # The inventory side comes from Ansible's own inventory, not from re-reading
 # hosts.yml: the inventory Ansible loaded is the one a run will actually use,
 # so checking anything else would be checking a second copy.
@@ -41,12 +60,14 @@
 # meta/units.yml under roles.<role>.kernel.
 - name: Every host's role has a kernel
   ansible.builtin.assert:
-    that: "fleet.hosts[item].role in fleet.kernelByRole"
+    that: "fleet.hosts[item].kernel == fleet_plan.roles[fleet.hosts[item].role].kernel"
     fail_msg: >-
-      host '{{ item }}': role '{{ fleet.hosts[item].role }}' has no kernel -- a
-      role's kernel is authored in {{ fleet_compose_units_file }} under
+      host '{{ item }}': its target compiled kernel
+      '{{ fleet.hosts[item].kernel }}', but role
+      '{{ fleet.hosts[item].role }}' authors
+      '{{ fleet_plan.roles[fleet.hosts[item].role].kernel | default("nothing") }}'
+      in {{ fleet_compose_units_file }} under
       roles.{{ fleet.hosts[item].role }}.kernel
-      (known roles: {{ fleet.kernelByRole.keys() | sort(case_sensitive=true) | join(', ') }})
     quiet: true
   loop: "{{ fleet.hosts.keys() | sort(case_sensitive=true) }}"
 
@@ -57,9 +78,14 @@
 # THIS IS NOT A COPY of ../compose/host.yml's check, though it reads like one,
 # and the difference is which side of the render each one stands on.
 # ../compose/ checks the YAML, before anything is written. This checks the
-# EXPORT: the names that came back out of an actual Nix evaluation of
-# ../../files/composed.nix. So a bug in ../../templates/composed.nix.j2 that
-# dropped a name the YAML had is caught here and nowhere else.
+# EXPORT: the names that came back out of an actual Nix evaluation of that
+# host's ../../files/hosts/<name>.nix. So a bug in
+# ../../templates/host.nix.j2 that dropped a name the YAML had is caught here
+# and nowhere else.
+#
+# The feature side is stronger than a name check. `fleet.features` is the
+# directory listing, so this asks whether the feature an account enabled is a
+# directory that exists and imports, not whether two YAML files agree.
 #
 # That is the same argument check (18) makes for forcing a collapsed unit twice:
 # two callers reach the property, and neither covers the other. It is written
@@ -68,16 +94,16 @@
 - name: Every capability and feature an account names exists
   ansible.builtin.assert:
     that:
-      - "fleet.hosts[item.0].accounts[item.1].requires | difference(fleet.capabilities.keys() | list) | length == 0"
+      - "fleet.hosts[item.0].accounts[item.1].requires | difference(fleet_plan.capabilities.keys() | list) | length == 0"
       - "fleet.hosts[item.0].accounts[item.1].features | difference(fleet.features.keys() | list) | length == 0"
     fail_msg: >-
       host '{{ item.0 }}': account '{{ item.1 }}' requires unknown capability
       {{ fleet.hosts[item.0].accounts[item.1].requires
-         | difference(fleet.capabilities.keys() | list) | join(', ') | default('-', true) }}
+         | difference(fleet_plan.capabilities.keys() | list) | join(', ') | default('-', true) }}
       / enables unknown feature
       {{ fleet.hosts[item.0].accounts[item.1].features
          | difference(fleet.features.keys() | list) | join(', ') | default('-', true) }}
-      (known capabilities: {{ fleet.capabilities.keys() | sort(case_sensitive=true) | join(', ') }};
+      (known capabilities: {{ fleet_plan.capabilities.keys() | sort(case_sensitive=true) | join(', ') }};
       known features: {{ fleet.features.keys() | sort(case_sensitive=true) | join(', ') }})
     quiet: true
   loop: >-
@@ -91,15 +117,15 @@
   loop_control:
     label: "{{ item.0 }}/{{ item.1 }}"
 
-- name: Every capability a feature requires exists, in the rendered export
+- name: Every capability a feature requires exists
   ansible.builtin.assert:
-    that: "fleet.features[item].requires | difference(fleet.capabilities.keys() | list) | length == 0"
+    that: "fleet_plan.features[item].requires | difference(fleet_plan.capabilities.keys() | list) | length == 0"
     fail_msg: >-
       feature '{{ item }}': requires unknown capability
-      {{ fleet.features[item].requires | difference(fleet.capabilities.keys() | list) | join(', ') }}
-      (known: {{ fleet.capabilities.keys() | sort(case_sensitive=true) | join(', ') }})
+      {{ fleet_plan.features[item].requires | difference(fleet_plan.capabilities.keys() | list) | join(', ') }}
+      (known: {{ fleet_plan.capabilities.keys() | sort(case_sensitive=true) | join(', ') }})
     quiet: true
-  loop: "{{ fleet.features.keys() | sort(case_sensitive=true) }}"
+  loop: "{{ fleet_plan.features.keys() | sort(case_sensitive=true) }}"
 
 # A host has to get its filesystems from somewhere: a hand-written hardware
 # module, or a disko layout it will be installed with. (There was a third way,
@@ -139,12 +165,12 @@
       {{ fleet_compose_capabilities_file }} but nothing in the fleet requests
       it; delete it or the grant has no consumer
     quiet: true
-  loop: "{{ fleet.capabilities.keys() | sort(case_sensitive=true) }}"
+  loop: "{{ fleet_plan.capabilities.keys() | sort(case_sensitive=true) }}"
   vars:
     fleet_requested_capabilities: >-
       {{ (fleet.hosts.values() | map(attribute='accounts') | map('dict2items') | flatten
           | map(attribute='value.requires') | flatten)
-         + (fleet.features.values() | map(attribute='requires') | flatten) }}
+         + (fleet_plan.features.values() | map(attribute='requires') | flatten) }}
 
 - name: What the gate checked
   ansible.builtin.debug:
@@ -152,5 +178,6 @@
       graph ok -- {{ fleet_role_meta | length }} role(s),
       {{ fleet_operation_count }} operations,
       {{ fleet_inventory_hosts | length }} hosts,
+      {{ fleet.units | length }} units,
       {{ fleet.features | length }} features,
-      {{ fleet.capabilities | length }} capabilities
+      {{ fleet_plan.capabilities | length }} capabilities

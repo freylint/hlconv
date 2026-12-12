@@ -12,9 +12,10 @@
 # from a different place:
 #
 #   the flake's own .nix        from the file's own directory
-#   a .nix.j2 template         from where it RENDERS, which is the flake root.
-#                              `./systems/disk.nix` in composed.nix.j2 means
-#                              <flake>/systems/disk.nix, not templates/systems/
+#   a .nix.j2 template         from where it RENDERS, which is its own
+#                              `resolve_base`. `../systems/disk.nix` in
+#                              host.nix.j2 means <flake>/systems/disk.nix,
+#                              not templates/systems/
 #   the fleet's definition      from the file's own directory
 #   YAML
 #   the markdown                from the file's own directory
@@ -37,17 +38,20 @@
       recurse: true
       resolve: own
       kind: prose
-    # The composer is not hand-written in place. It is rendered from
-    # ../../templates/composed.nix.j2, which sits OUTSIDE the flake, so the
-    # glob above never sees the template itself. That template is long, and
-    # most of it is measured reasoning that names other files by relative path,
-    # so dropping it would quietly drop every one of those out of coverage.
+    # A host target is not hand-written in place. It is rendered from
+    # ../../templates/host.nix.j2, which sits OUTSIDE the flake, so the glob
+    # above never sees the template itself. That template is long, and most of
+    # it is measured reasoning that names other files by relative path, so
+    # dropping it would quietly drop every one of those out of coverage.
     - paths: ["{{ repo_dir }}/ansible/roles"]
       patterns: ["*.nix.j2"]
       recurse: true
-      # From where it RENDERS, not where it lives: `./systems/disk.nix` in
-      # composed.nix.j2 means <flake>/systems/disk.nix.
-      resolve: flake
+      # From where it RENDERS, not where it lives: `../systems/disk.nix` in
+      # host.nix.j2 means <flake>/systems/disk.nix, because the target it
+      # writes lands in <flake>/hosts/. The destination travels with the rule,
+      # rather than being the flake root for every template forever.
+      resolve: rendered
+      resolve_base: "{{ fleet_compose_hosts_dir }}"
       kind: prose
     # The fleet's own definition files, which are YAML. (13) used to read only
     # .nix and .nix.j2, which covered all the hand-written data back when that
@@ -108,8 +112,8 @@
       {%- if 'own' in r.item.resolve -%}
       {%- set _ = bases.append(path | dirname) -%}
       {%- endif -%}
-      {%- if 'flake' in r.item.resolve -%}
-      {%- set _ = bases.append(repo_dir ~ '/' ~ flake_subdir) -%}
+      {%- if 'rendered' in r.item.resolve -%}
+      {%- set _ = bases.append(repo_dir ~ '/' ~ r.item.resolve_base) -%}
       {%- endif -%}
       {%- set _ = out.append({'path': path, 'bases': bases, 'kind': r.item.kind}) -%}
       {%- endfor -%}

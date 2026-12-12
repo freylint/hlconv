@@ -1,8 +1,8 @@
 # Tier 3: the home-manager settings every account on every host gets.
 #
 # Accounts are declared per host in ../../../../inventory/host_vars/<name>.yml,
-# and ../composed.nix, which is generated from that file, composes them. This
-# file holds only what they share. Optional per-user features are plain
+# and ../fleet.nix composes them, out of that host's generated ../hosts/
+# target. This file holds only what they share. Optional per-user features are plain
 # home-manager modules. A feature named in a host file reaches
 # an account through the composer's roster, which imports that feature's
 # ../features/<name>/home.nix.
@@ -391,7 +391,7 @@ in {
   home-manager.sharedModules = [
     {
       # home.stateVersion is left unset on purpose. The composer sets it per
-      # account in the roster module (../composed.nix), from the host's
+      # account in the roster module (../fleet.nix), from the host's
       # stateVersion, so the system release and the home-manager release
       # cannot disagree.
 

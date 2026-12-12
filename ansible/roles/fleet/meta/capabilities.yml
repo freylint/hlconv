@@ -4,9 +4,9 @@
 # for the `apply` bodies. Each body is a Nix *function* of whatever it grants
 # to, and a function cannot be written into YAML. It is one file now. A body is
 # carried as `config:`, a Nix snippet. That is text, which YAML holds fine, and
-# ../templates/composed.nix.j2 pastes it word for word into the generated
-# composer, ../files/composed.nix, where it is applied to the requesters
-# ../tasks/compose/host.yml worked out. Nothing parses the snippet on the way
+# ../templates/host.nix.j2 pastes it word for word into the target of every
+# host that was granted it, ../files/hosts/, where ../files/fleet.nix applies
+# it to the requesters ../tasks/compose/host.yml worked out. Nothing parses the snippet on the way
 # through. Nix is still the only thing that reads it as Nix.
 #
 # ./nix.yml already set the pattern for a file in meta/ that Ansible's own role

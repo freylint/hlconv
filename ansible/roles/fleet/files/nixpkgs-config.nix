@@ -6,12 +6,12 @@
 #   ./systems/base.nix            sets it as `nixpkgs.config` for the host
 #
 # The second one could import this file itself. A system is a plain module that
-# ./composed.nix imports, and it has no flake root of its own, so nothing stops
-# it. We keep the `nixpkgsConfig` module argument anyway. With it,
-# ./composed.nix is the one place the host's nixpkgs config is picked, so no
-# other system module can quietly import a different file and win the merge.
-# Both readers agree because both read this file. One copy of it, and two
-# imports: ./flake.nix has one for its own `pkgs`, and ./composed.nix has one
+# ./fleet.nix imports, and it has no flake root of its own, so nothing stops
+# it. We keep the `nixpkgsConfig` module argument anyway. With it, ./fleet.nix
+# is the one place the host's nixpkgs config is picked, so no other system
+# module can quietly import a different file and win the merge. Both readers
+# agree because both read this file. One copy of it, and two imports:
+# ./flake.nix has one for its own `pkgs`, and ./fleet.nix has one
 # for the host.
 #
 # If they ever disagreed, a package allowed in one and not the other would

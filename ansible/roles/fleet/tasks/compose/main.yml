@@ -14,7 +14,7 @@
 #   ./validate.yml  the closed schemas: shape, not taste
 #   ./resolve.yml   every name that crosses a boundary, and the composition
 #                   itself
-#   ./render.yml    ../../templates/composed.nix.j2
+#   ./render.yml    ../../templates/host.nix.j2, one file per host
 - name: Read the fleet's hand-written data
   ansible.builtin.include_tasks: compose/load.yml
 
@@ -24,5 +24,5 @@
 - name: Resolve the composition
   ansible.builtin.include_tasks: compose/resolve.yml
 
-- name: Write the composer
+- name: Write each host its target
   ansible.builtin.include_tasks: compose/render.yml

@@ -46,7 +46,7 @@
 
 # What used to be here: a `git add` of the flake's tracked paths, before `nix
 # run` copied the flake into the store. A git flakeref reads only TRACKED
-# files, so a freshly written composed.nix or a new unit file was invisible
+# files, so a freshly written host target or a new unit file was invisible
 # until it was staged, and Nix then quietly built the PREVIOUS config and
 # reported success. Every flakeref is `path:` now (see `flake_ref` in
 # ../../../inventory/hosts.yml), which reads the directory as it sits on disk.

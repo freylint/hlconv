@@ -4,9 +4,9 @@
 #
 # Wired in by NAME, not by import. `systems: hardware-nixos:` in
 # ../../meta/units.yml is this unit's hand-written data.
-# ../../templates/composed.nix.j2 works that into the generated composer
-# ../composed.nix, and the composer imports this file by path. No unit is a
-# flake; ../flake.nix says why, on its `inputs` block.
+# ../../templates/host.nix.j2 names it in the host's generated target under
+# ../hosts, and ../fleet.nix imports this file by path. No unit is a flake;
+# ../flake.nix says why, on its `inputs` block.
 # The contract is the closed schemas in ../../vars/main.yml.
 #
 # Tier 0, and one machine only. This used to be ../system/hardware.nix, which
@@ -14,8 +14,8 @@
 # and the kvm-amd module all belong to one machine. It now sits next to that
 # machine's host spec, so host #2 gets its own.
 #
-# nixpkgs.hostPlatform says which machine this is, so the composer writes it
-# from `system` in the host's own hand-written data, through ../composed.nix.
+# nixpkgs.hostPlatform says which machine this is, so ../fleet.nix writes it
+# from `system` in the host's own generated target under ../hosts.
 {
   config,
   lib,

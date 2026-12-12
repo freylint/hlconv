@@ -118,8 +118,8 @@
 # Why this changed. It used to be a flat ban: an orchestration role must not
 # compose config, so `composes: false`, because composition belonged in the
 # flake. That decision has since been reversed. Ansible is the stack that
-# composes now: this role writes the composer itself, from
-# ../../templates/composed.nix.j2, before anything evaluates. A ban would now
+# composes now: this role writes every host's target itself, from
+# ../../templates/host.nix.j2, before anything evaluates. A ban would now
 # fail the correct architecture.
 #
 # Deleting the check would have been worse. Nothing else reads `composes:`, so

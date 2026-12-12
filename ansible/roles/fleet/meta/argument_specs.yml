@@ -56,7 +56,7 @@ argument_specs:
         required: true
         description: >-
           The flake's own directory, which is repo_dir plus flake_subdir. This
-          is where the rendered composed.nix is written. The evaluations go
+          is where the rendered host targets are written. The evaluations go
           through flake_ref, which is this same path.
   secrets:
     short_description: Place the initial password hash on a host, as a file

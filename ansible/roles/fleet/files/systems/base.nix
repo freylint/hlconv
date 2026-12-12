@@ -3,7 +3,8 @@
 # This is tier 1, and the tier hierarchy bounds it. Capability-owned settings,
 # like 32-bit graphics, passwordless sudo and autologin, are not written here.
 # The capability bus writes them. They are written in ../../meta/capabilities.yml
-# and expanded into ../composed.nix. Values from lower tiers arrive through
+# and expanded into the host's target under ../hosts. Values from lower tiers
+# arrive through
 # ../fleet-options.nix.
 #
 # Nothing checks "bounded" any more. It is a habit now. The tier guard that
@@ -13,9 +14,9 @@
 #
 # This file is wired in by NAME, not by import. `systems: base:` in
 # ../../meta/units.yml is this unit's hand-written data.
-# ../../templates/composed.nix.j2 works that into the generated composer
-# ../composed.nix, and the composer imports this file by path. No unit is a
-# flake; ../flake.nix says why, on its `inputs` block.
+# ../../templates/host.nix.j2 names it in the host's generated target under
+# ../hosts, and ../fleet.nix imports this file by path. No unit is a flake;
+# ../flake.nix says why, on its `inputs` block.
 # The contract is the closed schemas in ../../vars/main.yml.
 {
   config,
@@ -31,7 +32,7 @@
   boot.loader.systemd-boot.enable = true;
   boot.loader.efi.canTouchEfiVariables = true;
   # No boot.kernelPackages here. The kernel line belongs to the host's role
-  # (`fleet.kernel`), and the composer in ../composed.nix writes it per host.
+  # (`fleet.kernel`), and ../fleet.nix writes it per host.
 
   # Memory: compressed swap in RAM, with a disk tier behind it.
   #
@@ -264,7 +265,7 @@
   # allowUnfree, plus openclaw's insecure-package allowance. Both are written
   # exactly once, in ../nixpkgs-config.nix, which ../flake.nix also reads for
   # its own `pkgs`. This module is HANDED the value as the `nixpkgsConfig`
-  # argument, set by the composer in ../composed.nix, instead of importing it.
+  # argument, set by ../fleet.nix, instead of importing it.
   # Why it is set up that way, and why the insecure version string is pinned,
   # are both explained in ../nixpkgs-config.nix.
   nixpkgs.config = nixpkgsConfig;

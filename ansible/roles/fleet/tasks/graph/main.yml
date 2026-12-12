@@ -120,7 +120,7 @@
 - name: The collapsed units
   ansible.builtin.include_tasks: graph/collapsed-units.yml
 
-- name: The generated composer
+- name: Every host target, compiled again
   ansible.builtin.include_tasks: graph/composer.yml
 
 - name: The fleet's own description of itself

@@ -5,9 +5,9 @@
 # round from how it started. This role renders the composition itself, and the
 # `check` operation does it before anything evaluates:
 #
-#   ../templates/composed.nix.j2  -> ../files/composed.nix, from ./units.yml,
-#                                    ./capabilities.yml and the inventory's
-#                                    group_vars and host_vars
+#   ../templates/host.nix.j2 -> one ../files/hosts/<name>.nix per host, from
+#                               ./units.yml, ./capabilities.yml and the
+#                               inventory's group_vars and host_vars
 #
 # So Ansible writes the composition, and nobody keeps it up by hand.
 #
@@ -22,20 +22,22 @@
 # Here is the floor, and it is lower than it was. What cannot leave Nix is a
 # capability's `config:` snippet in ./capabilities.yml: each one is a
 # *function* of whatever it grants to, and a function cannot be written into
-# YAML. ../templates/composed.nix.j2 pastes each snippet word for word and
-# never reads it, so Nix is still the only thing that reads it as Nix. The
-# three helpers in the generated composer stay for the same reason: they work
-# on Nix values.
+# YAML. ../templates/host.nix.j2 pastes each snippet word for word and never
+# reads it, so Nix is still the only thing that reads it as Nix. The helpers in
+# ../files/fleet.nix stay for the same reason: they work on Nix values.
 #
-# Everything else moved. The closed schemas are ../vars/main.yml, the shape
-# checks are ../tasks/compose/validate.yml, and the module list is assembled
-# by ../templates/composed.nix.j2. The guard did not move and has no
+# Everything else moved. The closed schemas are ../vars/main.yml, and the shape
+# checks are ../tasks/compose/validate.yml. The guard did not move and has no
 # replacement: it traced a definition back to the file that wrote it, with
 # Nix's own `definitionsWithLocations`, and nothing outside Nix can do that.
 #
-# The cost of that is one generated file per half, and both are reviewed the
-# same way: `git diff` on ../files/flake.nix and ../files/composed.nix is where
-# you read what a change to the YAML did.
+# The module list is NOT generated, and that is the line this file draws. What
+# modules a host gets, in what order, is hand-written once in
+# ../files/fleet.nix. What each host asked for is generated, per host, in
+# ../files/hosts/. Rules in the hand-written file, data in the generated ones.
+#
+# So what you review is small: `git diff` on ../files/hosts/<name>.nix is what
+# a change to the YAML did to THAT machine, and nothing else.
 tier: orchestration
 composes: true
 

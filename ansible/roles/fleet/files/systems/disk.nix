@@ -3,15 +3,15 @@
 #
 # It is wired in by name, not by import. `systems: disk:` in
 # ../../meta/units.yml is this unit's hand-written data.
-# ../../templates/composed.nix.j2 works that into the generated composer
-# ../composed.nix, and the composer imports this file by path. No unit is a
-# flake; ../flake.nix says why, on its `inputs` block.
+# ../../templates/host.nix.j2 names it in the host's generated target under
+# ../hosts, and ../fleet.nix imports this file by path. No unit is a flake;
+# ../flake.nix says why, on its `inputs` block.
 #
 # This system uses an input it does not own. Partitioning needs disko's NixOS
 # module imported next to the layout that uses it, and this file does not reach
 # into `inputs` to say so. `extraModules` is written in ../../meta/units.yml
-# under `systems: disk:` as a dotted attribute path, and the generated composer
-# (../composed.nix) resolves it against the root flake's inputs. The reason for
+# under `systems: disk:` as a dotted attribute path, and ../fleet.nix resolves
+# it against the root flake's inputs. The reason for
 # the field itself sits on the entry in the YAML.
 #
 # Keeping `extraModules` apart from the module is a choice, not a rule.

@@ -40,8 +40,9 @@
 # module's own behaviour reads as if it were load-bearing, which is why
 # ../../../ansible.cfg dropped `retry_files_enabled` for the same reason.
 #
-# Ansible composes the half of this fleet that is data: ./compose/ writes
-# ../files/composed.nix out of the fleet's YAML. ../files/flake.nix is
+# Ansible composes the half of this fleet that is data: ./compose/ writes one
+# ../files/hosts/<name>.nix per host out of the fleet's YAML. ../files/flake.nix
+# and ../files/fleet.nix are
 # hand-written and tracked -- it used to be rendered here too, and that file's
 # own header says what generating it cost.
 #
@@ -70,10 +71,15 @@
 # the bigger half. ./compose/ reads the inventory's group_vars and host_vars,
 # meaning all.yml's `fleet_policy` and one host_vars/<host>.yml per host, plus
 # this role's own meta/capabilities.yml and meta/units.yml. It works out the
-# whole composition, which is each host's module list, in order, with the
+# whole composition, which is what each host asked for, in order, with the
 # capability bus spread over the requesters each grant came from. Then it
-# renders ../templates/composed.nix.j2 into ../files/composed.nix, which the
-# root flake imports. That file is generated, not kept up by hand.
+# renders ../templates/host.nix.j2 into one ../files/hosts/<name>.nix per host,
+# and the root flake imports every file in that directory. Those files are
+# generated, not kept up by hand.
+#
+# The RULES are not generated. ../files/fleet.nix is hand-written: it takes one
+# host's data and says what modules that makes, in what order. A host target
+# carries data and calls it.
 #
 # This used to be bin/compile_manifest.py, a 1500-line python program that
 # read four YAML files Ansible already reads and wrote one Nix file Ansible can

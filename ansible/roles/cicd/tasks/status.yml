@@ -9,10 +9,9 @@
 #
 # It is READ-ONLY, and that takes one flag. The format check writes nothing by
 # default (../defaults/main.yml's `cicd_format_check`), but the fleet gate
-# RENDERS: it writes ../../fleet/files/flake.nix and composed.nix every run.
-# So the gate is invoked with `--check`, which skips the two writes and still
-# does the graph checks and one evaluation per host. MEASURED under --check:
-# `ok=254 changed=0`, with the same `graph ok` line. A status command that
+# RENDERS: it writes one ../../fleet/files/hosts/<name>.nix per host every run.
+# So the gate is invoked with `--check`, which skips those writes and still
+# does the graph checks and one evaluation per host. A status command that
 # edited the work tree would be a surprise worth avoiding for one flag.
 #
 # Plain `ansible-playbook`, not `nix run <flake>#fleet`. ../tasks/deploy.yml

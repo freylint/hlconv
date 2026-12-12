@@ -3,13 +3,13 @@
 # flake.nix output, and in a system's or a role's output, before each of those
 # collapsed into one plain file.
 #
-# Nothing here stays in Nix. Every unit is a plain Nix file the generated
-# composer imports by path: ../files/features/<name>/home.nix,
+# Nothing here stays in Nix. Every unit is a plain Nix file named in a host's
+# generated target and imported by path: ../files/features/<name>/home.nix,
 # ../files/systems/base.nix, ../files/roles/desktop.nix. So
 # neither has a `module` path left to carry.
 #
 # The set of keys is closed by ../vars/main.yml, and ../tasks/compose/ turns
-# this file into the generated composer ../files/composed.nix. An unknown key
+# this file into the host targets under ../files/hosts. An unknown key
 # is an error that lists the known ones. Read this file alongside
 # ./capabilities.yml and ./nix.yml. Ansible's own role machinery reads none of
 # the three; this role's own tasks read all three.

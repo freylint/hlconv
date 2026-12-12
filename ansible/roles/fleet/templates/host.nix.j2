@@ -1,0 +1,174 @@
+{#- ONE HOST TARGET. This renders ./<name>.nix, one file per host, into the
+ # flake's hosts/ directory.
+ #
+ # EVERY RELATIVE PATH HERE, in this comment and in the output, reads from
+ # where the output LANDS, not from where this template lives. That is also
+ # how ../../tasks/graph/refs.yml checks them.
+ #
+ # What is here is DATA: this host's systems in order, the capability bodies it
+ # was granted, its accounts and their feature modules. The rules that turn
+ # them into a module list are hand-written, once, in ../fleet.nix.
+ #
+ # Two habits the output depends on, both carried over from the whole-fleet
+ # composer this replaced:
+ #
+ #  *  SAME INPUT, SAME BYTES. Mappings are walked in sorted key order with
+ #     `| sort(case_sensitive=true)`. That argument is not decoration: Jinja's
+ #     `sort` folds case and Nix walks an attribute set in BYTE order.
+ #     Measured, the default put "app-code@*.service" before "app-Deadlock*",
+ #     and `backgroundUnits` reaches a NixOS option. LISTS keep their authored
+ #     order, because the order of `features`, `requires` and `systems` reaches
+ #     module import order, and so reaches the derivation.
+ #  *  ALEJANDRA-CLEAN BY BUILD. The layout below is what alejandra would
+ #     write. The formatter check reads every .nix in the tree including this
+ #     output, and the gate compares the render against the file on disk, so a
+ #     render the formatter disagrees with would fight it on every run.
+ #
+ # `host` is this host's entry in ../../tasks/compose/'s resolved plan.
+-#}
+{%- set p = fleet_plan -%}
+{%- set h = p.hosts[host] -%}
+{%- macro nstr(value) -%}
+"{{ value | string | replace('\\', '\\\\') | replace('"', '\\"') | replace('${', '\\${') }}"
+{%- endmacro -%}
+{%- macro nlist(values) -%}
+{%- if not values -%}[]{%- else -%}[
+{%- for v in values %}{{ nstr(v) }}{% if not loop.last %} {% endif %}{% endfor %}]
+{%- endif -%}
+{%- endmacro -%}
+{%- macro nbool(value) -%}{{ 'true' if value else 'false' }}{%- endmacro -%}
+{#- One `resolveInput` call per entry of a unit's `extraModules` or
+ #  `extraHomeModules`. The helper lives in ../fleet.nix. -#}
+{%- macro nresolve(kind, name, key, entries) -%}
+{%- if not entries -%}[]{%- else -%}[
+{%- for e in entries %}(fleet.resolveInput {{ nstr(kind) }} {{ nstr(name) }} {{ nstr(key) }} {{ nstr(e) }})
+{%- if not loop.last %} {% endif %}{% endfor %}]
+{%- endif -%}
+{%- endmacro -%}
+{#- A nested hand-written value. Today that is only a host's `disk` layout,
+ #  which this template passes along without understanding it. `is boolean` has
+ #  to come before `is integer`, because a bool is a kind of int. -#}
+{%- macro nval(value, width) -%}
+{%- if value is mapping -%}
+{%- if not value -%}{}
+{%- else -%}
+{
+{% for k, v in value | dictsort(case_sensitive=true) %}{{ ' ' * (width + 2) }}{{ k }} = {{ nval(v, width + 2) }};
+{% endfor %}{{ ' ' * width }}}
+{%- endif -%}
+{%- elif value is boolean -%}{{ nbool(value) }}
+{%- elif value is integer -%}{{ value }}
+{%- elif value is string -%}{{ nstr(value) }}
+{%- elif value is sequence -%}
+[{% for v in value %}{{ nval(v, width) }}{% if not loop.last %} {% endif %}{% endfor %}]
+{%- else -%}{{ nstr(value) }}
+{%- endif -%}
+{%- endmacro -%}
+# GENERATED FILE: do not edit.
+#
+# Host '{{ host }}', as ../../tasks/compose/ worked it out. One target per
+# host, so `git diff` on this file shows what changed about THIS machine and
+# nothing else.
+#
+# It is written from the fleet's hand-written data: ../../meta/units.yml,
+# ../../meta/capabilities.yml, ../../../../inventory/group_vars/all.yml and
+# ../../../../inventory/host_vars/{{ host }}.yml. The fleet role's `check`
+# operation renders it before anything evaluates, so what gets deployed is
+# always what was just compiled. Edit those files. An edit here is wiped on the
+# next `fleet check`.
+#
+# The ORDER of the lists below is load-bearing. List-valued NixOS options merge
+# in module order, so `systems`, each account's `homeImports` and the grants
+# are in the order the data asked for, not sorted.
+#
+# ../fleet.nix is where these become a module list, and why they are in that
+# order.
+{
+  fleet,
+  inputs,
+  lib,
+}:
+fleet.host {
+  name = {{ nstr(host) }};
+  role = {{ nstr(h.host.role) }};
+  hardwareSource = {{ nstr('hardware') if h.host.hardware is not none else nstr('none') }};
+  system = {{ nstr(h.host.system) }};
+  stateVersion = {{ nstr(h.host.stateVersion) }};
+  kernel = {{ nstr(h.role.kernel) }};
+  zram = {{ nbool(h.host.zram) }};
+
+  # Fleet-wide. A host cannot override it.
+  timeZone = {{ nstr(p.policy.timeZone) }};
+
+  # The role's tier-1 units plus the units of every feature that is on,
+  # sorted. Derived, so deleting a feature takes its units with it.
+  backgroundUnits = {{ nlist(h.background) }};
+
+  # Tier 1 from the role, then this host's own tier-0 hardware, then
+  # partitioning if it declares a disk. Each `extraModules` is imported before
+  # the module that uses it.
+  systems = [
+{% for name in h.systems %}
+    {
+      module = ../systems/{{ name }}.nix;
+      extraModules = {{ nresolve('systems', name, 'extraModules', p.systems[name].extraModules) }};
+    }
+{% endfor %}
+  ];
+{% if h.host.disk is not none %}
+
+  # A machine that is already installed never evaluates disko, so a rebuild
+  # cannot repartition it.
+  diskArgs = {{ nval(h.host.disk, 2) }};
+{% endif %}
+
+  # Every capability something on this host asked for, in the order it was
+  # first asked for, with the body pasted word for word from
+  # ../../meta/capabilities.yml. Nothing parses it on the way through: Nix is
+  # still the only thing that reads it as Nix.
+  grants = [
+{% for grant in h.grants %}
+{% set body = p.capabilities[grant.capability].config.rstrip('\n').split('\n') %}
+    {
+      capability = {{ nstr(grant.capability) }};
+      requesters = {{ nlist(grant.requesters) }};
+      accounts = {{ nlist(grant.accounts) }};
+{% set rest = [] %}
+{% for line in body[1:] %}{% set _ = rest.append(('      ' ~ line) if line.strip() else '') %}{% endfor %}
+{% if rest %}
+      body = {{ body[0] }}
+{% for line in rest[:-1] %}
+{{ line }}
+{% endfor %}
+{{ rest[-1] }};
+{% else %}
+      body = {{ body[0] }};
+{% endif %}
+    }
+{% endfor %}
+  ];
+
+  # One entry per account, in name order, which is the order Nix walks an
+  # attribute set in. `homeImports` keeps the authored feature order, because
+  # that order reaches the roster's module imports.
+  accounts = {
+{% for aname in h.accounts | sort(case_sensitive=true) %}
+{% set a = h.accounts[aname] %}
+    {{ aname }} = {
+      module = ../{{ a.module }};
+      features = {{ nlist(a.features) }};
+      requires = {{ nlist(a.requires) }};
+      homeImports = [
+{% for fname in a.features %}
+{% for e in p.features[fname].extraHomeModules %}
+        {{ nresolve('features', fname, 'extraHomeModules', [e])[1:-1] }}
+{% endfor %}
+{% endfor %}
+{% for fname in a.features %}
+        ../features/{{ fname }}/home.nix
+{% endfor %}
+      ];
+    };
+{% endfor %}
+  };
+}

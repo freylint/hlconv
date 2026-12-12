@@ -20,11 +20,12 @@
 #     ../../../../install.sh carried a pinned `nix-shell` to break that circle.
 #     With this file tracked, a fresh checkout just works.
 #
-# ./composed.nix IS still generated, out of ../templates/composed.nix.j2 and
-# the fleet's YAML, and it is still the thing you review with `git diff`. That
-# is why every flakeref in this repo keeps the `path:` scheme: the gate writes
-# composed.nix and then reads it, and a git flakeref would read the committed
-# copy instead. See ../../../inventory/hosts.yml, on `flake_ref`.
+# ./hosts/<name>.nix IS still generated, one per host, out of
+# ../templates/host.nix.j2 and the fleet's YAML, and those are still the files
+# you review with `git diff`. That is why every flakeref in this repo keeps the
+# `path:` scheme: the gate writes them and then reads them, and a git flakeref
+# would read the committed copies instead. See ../../../inventory/hosts.yml, on
+# `flake_ref`.
 {
   description = "NixOS configuration for host 'nixos'";
 
@@ -65,7 +66,7 @@
     };
 
     # NO UNIT IS AN INPUT. A feature, a system and a role are each a path
-    # inside this flake's own source, imported by ./composed.nix:
+    # inside this flake's own source, imported by ./fleet.nix:
     # ./features/<name>/home.nix, ./systems/<name>.nix, ./roles/<name>.nix.
     # ../vars/main.yml declares that layout, and ../tasks/compose/ checks it
     # against what is on disk in both directions.
@@ -101,7 +102,7 @@
     #
     # The whole config is written once, in ./nixpkgs-config.nix, and the host
     # reads that same file. ./systems/base.nix sets it as `nixpkgs.config`,
-    # and ./composed.nix hands it over as a module argument. So the file stays
+    # and ./fleet.nix hands it over as a module argument. So the file stays
     # exactly one copy with two readers: this flake, for its own `pkgs`, and
     # the host. If it were written in both places, openclaw's
     # `permittedInsecurePackages` entry would be two copies of one version
@@ -110,14 +111,21 @@
       inherit system;
       config = import ./nixpkgs-config.nix;
     };
-    # The fleet. ./composed.nix is GENERATED. ../templates/composed.nix.j2
-    # writes the whole composition out of ../meta/units.yml,
-    # ../meta/capabilities.yml, ../../../inventory/group_vars/all.yml and one
-    # ../../../inventory/host_vars/<name>.yml per host, then writes it out as
-    # Nix. The composition is which modules this host gets, in what order, plus
-    # what the capability bus turns into for the requesters that asked. There
-    # is no composer here to read it back. `compose name` is just a lookup into
-    # a list the compiler already built.
+    # The fleet's composition rules, hand-written, once, for every host.
+    # ./fleet.nix takes one host's data and returns that host's module list and
+    # its export. It is the only file that says what order the modules go in,
+    # what the capability bus looks like, or how a roster is built.
+    #
+    # The DATA is generated, and only the data: ../templates/host.nix.j2 writes
+    # one ./hosts/<name>.nix per host out of ../meta/units.yml,
+    # ../meta/capabilities.yml, ../../../inventory/group_vars/all.yml and that
+    # host's ../../../inventory/host_vars/<name>.yml. Each target names its
+    # systems, its grants and its accounts, and hands them to `fleet.host`.
+    #
+    # This used to be one generated whole-fleet composer. It re-emitted the
+    # same rules for every host on every run, which made two thirds of the one
+    # file whose purpose is that `git diff` shows what a change did. Rules that
+    # do not vary per host do not belong in a file that is written per fleet.
     #
     # Tier 0 and 1 modules are the plain module files under ./systems, named by
     # the role the host picked. Tier 3 is the hand-written ./users. None of
@@ -128,9 +136,78 @@
     # went when this fleet stopped building deadlock-mod-manager itself. The
     # numbering keeps the gap rather than shifting ./users down, because every
     # other file that says "tier 3" means this one.
-    fleet = import ./composed.nix {
+    fleet = import ./fleet.nix {
       inherit (nixpkgs) lib;
       inherit inputs;
+    };
+
+    # The hosts, found by looking. ./hosts/<name>.nix is GENERATED, one per
+    # host, by ../templates/host.nix.j2. Each one calls `fleet.host` with its
+    # own data and nothing else: no host's file mentions another host.
+    #
+    # Reading the directory rather than listing the names means adding a host
+    # is adding its ansible/inventory/host_vars/<name>.yml, and nothing here.
+    # A name written here as well would be a second place to keep it, with
+    # ../tasks/graph/export.yml the only thing that noticed when they drifted.
+    hostTargets =
+      nixpkgs.lib.mapAttrs' (
+        file: _:
+          nixpkgs.lib.nameValuePair (nixpkgs.lib.removeSuffix ".nix" file)
+          (import (./hosts + "/${file}") {
+            inherit fleet inputs;
+            inherit (nixpkgs) lib;
+          })
+      )
+      (nixpkgs.lib.filterAttrs (
+          file: kind: kind == "regular" && nixpkgs.lib.hasSuffix ".nix" file
+        )
+        (builtins.readDir ./hosts));
+
+    # Every unit, role and feature in the tree, imported.
+    #
+    # A host target only names the units, role and features that host uses, so
+    # nothing would ever evaluate a unit no host picked. It would sit there
+    # broken, and the first host to ask for it would be the one that found
+    # out. These two sweeps import the lot, from the directory listing, so
+    # `fleet check` evaluates a file the moment it exists.
+    #
+    # The old whole-fleet composer emitted these lists from ../meta/units.yml,
+    # which meant they covered the units NAMED there. A directory sweep covers
+    # the units that are THERE.
+    #
+    # ./roles/<name>.nix is the odd one. A role declares no module and every
+    # one of them is an empty attrset, so this sweep is the only thing that
+    # imports them at all. ../tasks/compose/resolve.yml checks that set against
+    # the `roles:` entries in ../meta/units.yml, both ways.
+    catalogue = {
+      units =
+        nixpkgs.lib.mapAttrs' (
+          file: _:
+            nixpkgs.lib.nameValuePair (nixpkgs.lib.removeSuffix ".nix" file)
+            (nixpkgs.lib.seq (import (./systems + "/${file}")) true)
+        )
+        (nixpkgs.lib.filterAttrs (
+            file: kind: kind == "regular" && nixpkgs.lib.hasSuffix ".nix" file
+          )
+          (builtins.readDir ./systems));
+
+      roles =
+        nixpkgs.lib.mapAttrs' (
+          file: _:
+            nixpkgs.lib.nameValuePair (nixpkgs.lib.removeSuffix ".nix" file)
+            (nixpkgs.lib.seq (import (./roles + "/${file}")) true)
+        )
+        (nixpkgs.lib.filterAttrs (
+            file: kind: kind == "regular" && nixpkgs.lib.hasSuffix ".nix" file
+          )
+          (builtins.readDir ./roles));
+
+      features =
+        nixpkgs.lib.mapAttrs (
+          name: _: nixpkgs.lib.seq (import (./features + "/${name}/home.nix")) true
+        )
+        (nixpkgs.lib.filterAttrs (_: kind: kind == "directory")
+          (builtins.readDir ./features));
     };
 
     # The dev shell's tools, named ONCE. The shell's banner is built from this
@@ -157,9 +234,8 @@
       git
       # Fleet orchestration, in ../../.., which is the repo's ansible/. This
       # flake sits inside that role. Ansible composes the whole fleet from
-      # there: it renders this flake root, compiles ./composed.nix out of the
-      # fleet's YAML, runs the graph checks, orders switches, gates on health
-      # and places secrets.
+      # there: it compiles ./hosts/ out of the fleet's YAML, runs the graph
+      # checks, orders switches, gates on health and places secrets.
       #
       # This used to pin `python3.withPackages [pyyaml]` as well, because the
       # graph checker and the composer were python programs that needed PyYAML
@@ -188,7 +264,7 @@
     # interpreter to carry.
     #
     # `fleet check` runs the whole gate: it renders this flake root, compiles
-    # ./composed.nix, runs the graph checks and evaluates every host. That is
+    # ./hosts/, runs the graph checks and evaluates every host. That is
     # MORE than the old `fleet-check`, which ran the graph checks against
     # whatever was already in the tree. It is also the only honest answer now,
     # because the checks and the compiler are steps of one operation.
@@ -311,16 +387,26 @@
     # ../tasks/graph/export.yml refuses an inventory host whose `nix_attr` is
     # not a fleet host, or a fleet host no inventory host deploys. So the two
     # sides of that name cannot drift apart.
-    nixosConfigurations.nixos = nixpkgs.lib.nixosSystem {
-      specialArgs = {inherit inputs;};
-      modules =
-        [home-manager.nixosModules.home-manager]
-        ++ fleet.modulesByHost.nixos;
-    };
+    nixosConfigurations = nixpkgs.lib.mapAttrs (_: target:
+      nixpkgs.lib.nixosSystem {
+        specialArgs = {inherit inputs;};
+        modules =
+          [home-manager.nixosModules.home-manager]
+          ++ target.modules;
+      })
+    hostTargets;
 
-    # ./composed.nix's own `export`. ../tasks/graph/export.yml reads this
-    # instead of parsing .nix, because the only reliable reader of Nix is Nix.
-    fleetExport = fleet.export;
+    # What ../tasks/graph/export.yml reads, instead of parsing .nix, because
+    # the only reliable reader of Nix is Nix.
+    #
+    # `hosts` is each host target's own `export`: the facts that host compiled
+    # to. `units` and `features` are the sweeps above, and reading them is what
+    # forces them.
+    fleetExport =
+      {
+        hosts = nixpkgs.lib.mapAttrs (_: target: target.export) hostTargets;
+      }
+      // catalogue;
 
     # The two programs this flake builds, so `nix run` and `nix build` reach
     # the same ones the dev shell does.

@@ -7,7 +7,7 @@
 # operator IS meant to set.
 #
 # All of this used to be module-level constants in bin/compile_manifest.py.
-# The compiler is ../templates/composed.nix.j2 plus ../tasks/compose/ now, so
+# The compiler is ../templates/host.nix.j2 plus ../tasks/compose/ now, so
 # its constants are role vars.
 ---
 # Where the fleet's own files are. There is ONE declaration of the flake's
@@ -24,7 +24,10 @@ fleet_compose_capabilities_file: "{{ fleet_role_subdir }}/meta/capabilities.yml"
 fleet_compose_units_file: "{{ fleet_role_subdir }}/meta/units.yml"
 fleet_compose_group_vars_file: ansible/inventory/group_vars/all.yml
 fleet_compose_host_vars_dir: ansible/inventory/host_vars
-fleet_compose_composed_file: "{{ flake_subdir }}/composed.nix"
+# Where the host targets are written, one per host. Each is GENERATED from
+# ../templates/host.nix.j2, and ../files/flake.nix finds them by reading this
+# directory, so this string is the only place the location is named.
+fleet_compose_hosts_dir: "{{ flake_subdir }}/hosts"
 
 # The three kinds of unit, and what each looks like on disk. This is where a
 # kind's layout is declared, so the checks ask here instead of saying it again.
@@ -70,7 +73,7 @@ fleet_schemas:
     tier: {type: integer}
     description: {type: string}
     # A Nix snippet: a function of {requesters, accounts, ...} that returns the
-    # config a grant turns into. ../templates/composed.nix.j2 pastes it word
+    # config a grant turns into. ../templates/host.nix.j2 pastes it word
     # for word and never parses it, so a syntax error in it is a Nix error
     # rather than a templating one.
     config: {type: string}

@@ -2,10 +2,9 @@
 # niri, SDDM and autologin.
 #
 # This file is wired in by name. `systems: desktop:` in ../../meta/units.yml is
-# this unit's hand-written data. ../../templates/composed.nix.j2 works that
-# into the generated composer ../composed.nix, and the composer imports this
-# file by path. No unit is a flake; ../flake.nix says why, on its `inputs`
-# block.
+# this unit's hand-written data. ../../templates/host.nix.j2 names it in the
+# host's generated target under ../hosts, and ../fleet.nix imports this file by
+# path. No unit is a flake; ../flake.nix says why, on its `inputs` block.
 # The contract is the closed schemas in ../../vars/main.yml.
 #
 # Not every host gets this. The `desktop` role names this system in

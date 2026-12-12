@@ -1,10 +1,9 @@
 # Tier 1. Tweaks: scheduling and latency, aimed at games.
 #
 # This file is wired in by NAME. `systems: tweaks:` in ../../meta/units.yml is
-# this unit's hand-written data. ../../templates/composed.nix.j2 works that
-# into the generated composer ../composed.nix, and the composer imports this
-# file by path. No unit is a flake; ../flake.nix says why, on its `inputs`
-# block.
+# this unit's hand-written data. ../../templates/host.nix.j2 names it in the
+# host's generated target under ../hosts, and ../fleet.nix imports this file by
+# path. No unit is a flake; ../flake.nix says why, on its `inputs` block.
 # The contract is the closed schemas in ../../vars/main.yml.
 #
 # Everything here gives up some power, throughput or generality to get lower,
@@ -44,7 +43,8 @@
   # The list is DERIVED, which is the reason the tier hierarchy exists. It is
   # the tier-1 units the role declares (../../meta/units.yml under
   # `roles: desktop:`) plus each turned-on feature's units. The compiler works
-  # it out and writes it into ../composed.nix, so deleting a feature takes its
+  # it out and writes it into the host's target under ../hosts, so deleting a
+  # feature takes its
   # entry with it. A glob that matches nothing is not an error, so a
   # hand-written list used to keep a deleted feature's entry around, quietly
   # doing nothing.
