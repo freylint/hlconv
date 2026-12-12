@@ -15,11 +15,13 @@
     that: "'never' not in item.play_tags"
     fail_msg: >-
       docs.yml: the play that runs the `{{ item.entry }}` operation is tagged
-      `never`, but the operation writes nothing -- it prints the tree to
-      stdout. `never` is for a cost that cannot be taken back (cicd's deploy
-      switches this machine, playbook.yml's install wipes a disk); on a
-      read-only operation it only drops it out of the default run, leaving a
-      command reachable solely by an operator who already knows its tag.
+      `never`, but nothing this role does costs anything you cannot take back.
+      `tree` prints to stdout and `render` writes a page into ./build, which is
+      generated output that the next run replaces. `never` is for a cost that
+      cannot be taken back (cicd's deploy switches this machine, playbook.yml's
+      install wipes a disk); here it only drops the operation out of the
+      default run, leaving a command reachable solely by an operator who
+      already knows its tag.
     quiet: true
   loop: "{{ op_entries }}"
   loop_control:

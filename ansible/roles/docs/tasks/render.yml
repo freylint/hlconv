@@ -1,0 +1,83 @@
+# Render the workspace's Quarto documents.
+#
+# WHERE THE OUTPUT GOES is the whole reason this is an operation rather than a
+# command you remember. `quarto render` on its own writes the page NEXT TO THE
+# SOURCE, and the source here is inside ../files/journal, a submodule. So a
+# plain render turns every build into untracked content in somebody else's
+# repository. This passes `--output-dir`, so the pages land in ./build at the
+# workspace root, which ../../../../.gitignore keeps out of git.
+#
+# The output dir is ABSOLUTE and it is FLAT. Absolute because quarto resolves a
+# relative one against the document, not against the workspace. Flat because
+# ../../../../AGENTS.md asks for build outputs directly in the build folder:
+# a Quarto PROJECT would mirror each document's path underneath, so
+# ansible/roles/docs/files/journal/demo.qmd came out as
+# build/ansible/roles/docs/files/journal/demo.html. Measured. There is no
+# _quarto.yml in this workspace for that reason.
+#
+# The cost of having no project file, written down rather than left to be
+# found: a bare `quarto render` typed inside the submodule still writes beside
+# the source. This operation is the only thing that knows better. A
+# `_quarto.yml` in the submodule would fix that and would hard-code this
+# workspace's layout into a repository that can be cloned on its own, so it is
+# not done.
+- name: Is quarto on PATH?
+  ansible.builtin.shell:
+    cmd: command -v quarto || true
+  register: docs_quarto
+  changed_when: false
+  check_mode: false
+  tags: [render]
+
+# A tool that cannot start says nothing about the documents it was asked to
+# build, so this fails before the render rather than inside it. quarto comes
+# from the `quarto` feature in ../../fleet/meta/units.yml, which puts it in the
+# account's own profile. An account without that feature has no quarto, and
+# this is where it finds out.
+- name: quarto is required for this
+  ansible.builtin.assert:
+    that: docs_quarto.stdout | length > 0
+    fail_msg: >-
+      quarto is not on PATH, so nothing can render these documents. It comes
+      from the `quarto` feature; add it to this account in
+      ../../../inventory/host_vars/<host>.yml, or run this from a shell that
+      has it.
+    success_msg: "rendering through {{ docs_quarto.stdout | trim }}"
+  tags: [render]
+
+# It writes a file, so it gets no `check_mode: false`. A --check run renders
+# nothing.
+- name: Render each document
+  ansible.builtin.command:
+    # Use argv. `cmd` takes a string, so a list becomes one argument, which
+    # the role next door measured as `No such file or directory: b'[/...'`.
+    argv: >-
+      {{ ['quarto', 'render', item, '--output-dir', (repo_dir | realpath) ~ '/build']
+         + docs_render_args }}
+    chdir: "{{ repo_dir }}"
+  loop: "{{ docs_render_sources }}"
+  loop_control:
+    label: "{{ item }}"
+  register: docs_render
+  # Flatly true, unlike ./tree.yml. Every form of this operation writes a page.
+  changed_when: true
+  tags: [render]
+
+# MEASURED, after this reported `[]` for a run that had just written a page:
+# quarto puts "Output created:" on STDERR, not stdout.
+#
+#   $ quarto render demo.qmd --output-dir …/build 2>/dev/null | grep -c 'Output created'
+#   0
+#   $ quarto render demo.qmd --output-dir …/build 2>&1 >/dev/null | grep -c 'Output created'
+#   1
+#
+# So both streams are read, and the filter keeps the one line that says where
+# the page went.
+- name: Report
+  ansible.builtin.debug:
+    msg: >-
+      {{ docs_render.results
+         | map(attribute='stdout_lines') | flatten
+         | union(docs_render.results | map(attribute='stderr_lines') | flatten)
+         | select('search', 'Output created') | list }}
+  tags: [render]

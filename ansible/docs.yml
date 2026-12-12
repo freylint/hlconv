@@ -37,6 +37,18 @@
 # PATH can see its own shape by typing those two commands, or just `tree`,
 # which the dev shell aliases to exactly that.
 ---
+- name: Render the workspace's documents
+  hosts: control
+  gather_facts: false
+  tags: [render]
+  tasks:
+    - name: Render
+      ansible.builtin.include_role:
+        name: docs
+        tasks_from: render
+        apply:
+          tags: [render]
+
 - name: List the workspace as a file tree
   hosts: control
   gather_facts: false

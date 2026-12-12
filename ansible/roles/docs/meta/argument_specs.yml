@@ -16,6 +16,30 @@
 # false.
 ---
 argument_specs:
+  render:
+    short_description: Render the workspace's Quarto documents into ./build
+    options:
+      docs_render_sources:
+        type: list
+        elements: str
+        required: false
+        default: [ansible/roles/docs/files/journal/journal.qmd]
+        description: >-
+          The documents to build, as paths relative to the work tree. The
+          operation cds there before it calls quarto, so these read the same
+          way `git ls-files` prints them.
+      docs_render_args:
+        type: list
+        elements: str
+        required: false
+        default: []
+        description: >-
+          Extra arguments handed to `quarto render`, after the document and
+          the output directory. `["--to", "html"]` is the kind of thing that
+          goes here. The OUTPUT DIRECTORY is deliberately not settable: it is
+          ./build, fixed by ../tasks/render.yml, because the workspace's own
+          rules decide where build output lives and only ./build is ignored
+          by git.
   main:
     short_description: No default operation -- this role is entered by name
     options: {}

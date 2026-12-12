@@ -19,10 +19,22 @@ composes: false
 # and the tasks_from: names in ../../../docs.yml. An operation in three of
 # those four places is an error, not a half-wired command to put up with.
 #
-# There is one operation, and it has no ../files/ of its own. It is a single
-# pipe, `git ls-files | tree --fromfile -a`, written out in ../tasks/tree.yml.
-# A script holding only that would add a file, a shebang and a second argument
-# parser between the operator and the two commands that actually run.
+# `tree` is a single pipe, `git ls-files | tree --fromfile -a`, written out in
+# ../tasks/tree.yml. A script holding only that would add a file, a shebang and
+# a second argument parser between the operator and the two commands that
+# actually run.
+#
+# `render` is here for one fact that has to live somewhere: where built
+# documents go. `quarto render` writes beside its source by default, and the
+# source is inside ../files/journal, a submodule. So the operation passes
+# `--output-dir`, and ../tasks/render.yml is the one place that path is
+# written.
+#
+# ../files/ holds no logic, and that is the distinction worth keeping. It
+# carries ../files/journal, a submodule: CONTENT this role is about, rather
+# than code it runs. No task reads it. Nor does Nix: it sits outside
+# ../../fleet/files, so it is never copied into the store and the fleet's
+# reference checks never walk it.
 #
 # This role used to be the odd one out for that. ../../cicd kept its two
 # operations as bash under files/ and wrapped them, on the grounds that each
@@ -30,4 +42,4 @@ composes: false
 # files now too, for the reason this role had first, and ../../cicd/meta/nix.yml
 # records what the bash turned out to be. All three roles follow one rule now:
 # one copy of the logic, and the task is the copy.
-operations: [tree]
+operations: [render, tree]

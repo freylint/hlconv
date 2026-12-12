@@ -11,3 +11,14 @@
 # of this operation only reads. `["-L", "2"]` limits the depth. See
 # ../meta/argument_specs.yml.
 docs_tree_args: []
+
+# The documents `render` builds. One entry today, and it is a path relative to
+# the work tree rather than to this file, because that is what the operation
+# hands quarto after it cds to the work tree.
+docs_render_sources:
+  - ansible/roles/docs/files/journal/journal.qmd
+# Nothing extra by default. The output directory is NOT here: it is fixed at
+# ./build by ../tasks/render.yml, because ../../../../AGENTS.md decides it and
+# an operator talking it out of that would put build output somewhere nothing
+# ignores.
+docs_render_args: []

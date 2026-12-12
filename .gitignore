@@ -4,3 +4,11 @@
 # Claude Code local session state and settings
 /.claude/
 
+
+# Rendered documents. `quarto render` writes here, because ./_quarto.yml sets
+# `output-dir: build`. Generated output does not belong in git: the source is
+# the .qmd, and the page is what a render makes of it.
+/build/
+
+/.quarto/
+**/*.quarto_ipynb
