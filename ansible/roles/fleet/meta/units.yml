@@ -68,6 +68,22 @@ features:
     # feature is not a person, and only a person can linger.
     requires: [linger]
 
+  # Tier 5. Quarto, with the python toolchain that renders its code cells.
+  #
+  # NO `units`, for the same reason `vpn` has none. The `units` list feeds the
+  # GameMode CPUWeight hook in ../files/systems/tweaks.nix, which de-weights a
+  # unit while a game runs. Quarto is a command you wait for, not a daemon, so
+  # there is no unit to name. A render that takes a minute is the thing being
+  # done.
+  #
+  # NO `requires`, which is what separates it from `sunshine` below.
+  # Everything quarto needs is in the account's own profile: a CLI, a pandoc
+  # and a python that can run a Jupyter kernel, all inside one wrapped
+  # package. Nothing machine-wide, so no capability, so no privilege to
+  # review. A feature that declares nothing and asks for nothing is the
+  # cheapest kind this fleet has.
+  quarto: {}
+
   sunshine:
     # Tier 5. Sunshine, the game-stream host a Moonlight client connects to.
     #

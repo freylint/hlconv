@@ -40,7 +40,7 @@ fleet_host:
       # reaches the order of the capability bus's module imports, so moving an
       # existing entry would move an existing grant. Appending adds one grant
       # at the end and leaves every other one where it was.
-      features: [dev, gaming, ai, claude-code, communications, nvf, openclaw, vpn, sunshine]
+      features: [dev, gaming, ai, claude-code, communications, nvf, openclaw, vpn, sunshine, quarto]
       # These are requests, not grants.
       requires: [sudo_nopasswd, linger, autologin]
 

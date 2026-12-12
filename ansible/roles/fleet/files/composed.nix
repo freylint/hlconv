@@ -34,6 +34,7 @@
     gaming = ./features/gaming/home.nix;
     nvf = ./features/nvf/home.nix;
     openclaw = ./features/openclaw/home.nix;
+    quarto = ./features/quarto/home.nix;
     sunshine = ./features/sunshine/home.nix;
     vpn = ./features/vpn/home.nix;
   };
@@ -61,6 +62,7 @@
     gaming = [];
     nvf = [(resolveInput "features" "nvf" "extraHomeModules" "nvf.homeModules.default")];
     openclaw = [];
+    quarto = [];
     sunshine = [];
     vpn = [];
   };
@@ -242,6 +244,7 @@
               featureModules.openclaw
               featureModules.vpn
               featureModules.sunshine
+              featureModules.quarto
             ];
 
             # The same release as the system. One value, so the two
@@ -369,6 +372,10 @@ in {
         units = ["openclaw.service"];
         requires = ["linger"];
       };
+      quarto = lib.seq (modulesResolve featureExtraHomeModules.quarto) {
+        units = [];
+        requires = [];
+      };
       sunshine = lib.seq (modulesResolve featureExtraHomeModules.sunshine) {
         units = [];
         requires = ["sunshine_host"];
@@ -388,7 +395,7 @@ in {
         hardwareSource = "hardware";
         accounts = {
           gen = {
-            features = ["dev" "gaming" "ai" "claude-code" "communications" "nvf" "openclaw" "vpn" "sunshine"];
+            features = ["dev" "gaming" "ai" "claude-code" "communications" "nvf" "openclaw" "vpn" "sunshine" "quarto"];
             requires = ["sudo_nopasswd" "linger" "autologin"];
           };
           media = {
