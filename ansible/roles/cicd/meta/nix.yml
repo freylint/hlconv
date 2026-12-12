@@ -1,4 +1,5 @@
-# ../../../check_graph.py reads this file. Ansible does not.
+# ../../fleet/tasks/graph/roles.yml reads this file. Ansible's own role
+# machinery does not.
 #
 # This role is the repo's own tooling: the two operator commands that act on
 # this checkout rather than on the fleet. Back when they were loose scripts they
@@ -19,8 +20,17 @@ composes: false
 # ../../../cicd.yml. So an operation in three of those four places is an error,
 # not a half-wired command.
 #
-# The scripts live in ../files/, and the task files RUN them rather than saying
-# the same thing again. That is the same choice ../../../bin/fleet makes about
-# the playbook: one implementation, wrapped, so there is no second copy of the
-# logic to drift.
-operations: [deploy, format]
+# `status` is the odd one of the three. `format` and `deploy` DO something;
+# `status` runs the repo's read-only checks and reports their verdicts, so it
+# reimplements nothing and can never disagree with them about what passing
+# means. See ../tasks/status.yml.
+#
+# Both operations ARE their task files now. They used to be bash under
+# files/, 482 lines of it including a sourced library, which these task
+# files ran: one implementation, wrapped, so that there was no second copy of
+# the logic to drift. That still holds, and the wrapper turned out to be the
+# copy. ../../docs/meta/nix.yml records the rule this role now follows too, and
+# ../tasks/format.yml lists what the bash was actually doing -- a `getopts` for
+# two booleans, a `die` for an assertion, and 83 lines to work out a path the
+# inventory declares.
+operations: [deploy, format, status]

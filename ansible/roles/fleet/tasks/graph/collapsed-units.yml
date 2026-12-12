@@ -1,0 +1,146 @@
+# (18) a COLLAPSED unit that still carries a flake output set, and the positive
+# half the collapse rests on.
+#
+# A system and a role are one file each now: systems/<name>.nix or
+# roles/<name>.nix, a plain NixOS module the generated composer imports by
+# path. Only the features are still flakes, because the root flake's lock is
+# the only thing that pins an input.
+#
+# What this protects is not a style rule. The collapse is safe for an EDITOR
+# exactly because these files are plain modules. Both editors this fleet
+# installs reach Nix through `nil`, and a language server roots itself on a
+# directory holding flake.nix or .git. The one directory holding both a
+# flake.nix and the single flake.lock is the flake root, so a plain module
+# under it is served exactly as it was when it had a subdirectory of its own.
+#
+# The shape that is NOT safe is a file that keeps the flake wrapper and loses
+# the name. An output set in a file not called flake.nix is out of reach of
+# every mechanism at once:
+#   * `nix flake ...` has no way to name it. The flake machinery resolves a
+#     DIRECTORY and reads flake.nix out of it. There is no --file.
+#   * it is not a flake root for the editor either, for the same reason
+#   * it is invisible to this repo's own flake discovery, in both copies of
+#     the rule (./flake.yml and install.sh), because each looks for the one
+#     tracked flake.lock and never for an output set
+# None of that is an error. The outputs are just never found, which is the kind
+# of failure these checks exist to catch.
+#
+# features/ is left out on purpose. A feature is still
+# features/<name>/flake.nix, where an output set is the whole point.
+- name: Find the collapsed units
+  ansible.builtin.find:
+    paths:
+      - "{{ repo_dir }}/{{ flake_subdir }}/systems"
+      - "{{ repo_dir }}/{{ flake_subdir }}/roles"
+    patterns: ["*.nix"]
+    recurse: false
+  register: fleet_collapsed_scan
+
+- name: Read every collapsed unit
+  ansible.builtin.slurp:
+    src: "{{ item }}"
+  loop: "{{ fleet_collapsed_scan.files | map(attribute='path') | sort(case_sensitive=true) }}"
+  loop_control:
+    label: "{{ item | relpath(repo_dir) }}"
+  register: fleet_collapsed_contents
+
+# Comment lines are skipped so that prose ABOUT the wrapper that was removed is
+# not read as the wrapper itself. These files do carry that prose, correctly.
+- name: Look for a flake output set left behind
+  ansible.builtin.set_fact:
+    fleet_stale_wrappers: >-
+      {%- set out = [] -%}
+      {%- for r in fleet_collapsed_contents.results -%}
+      {%- set rel = r.source | relpath(repo_dir) -%}
+      {%- for line in (r.content | b64decode).splitlines() -%}
+      {%- set n = loop.index -%}
+      {%- if not line.lstrip().startswith('#') -%}
+      {%- for pattern in fleet_unit_flake_regexes -%}
+      {%- if line | regex_search(pattern) -%}
+      {%- set _ = out.append(rel ~ ':' ~ n ~ ': top-level `'
+                             ~ (line | regex_findall(pattern) | first) ~ '`') -%}
+      {%- endif -%}
+      {%- endfor -%}
+      {%- endif -%}
+      {%- endfor -%}
+      {%- endfor -%}
+      {{ out }}
+
+- name: A collapsed unit is a plain module, not a flake in a file
+  ansible.builtin.assert:
+    that: "fleet_stale_wrappers | length == 0"
+    fail_msg: >-
+      {{ fleet_stale_wrappers | join('; ') }} makes this unit a flake output
+      set, but the file is not NAMED flake.nix -- so the outputs are
+      unreachable by everything at once: `nix flake` has no spelling for a
+      flake that is not a directory's flake.nix, `nil` will not root an editor
+      on it (it roots on flake.nix/.git), and both copies of this repo's flake
+      discovery -- tasks/graph/flake.yml and install.sh -- look for the one
+      tracked flake.lock and never find it. Nothing errors; the outputs just never run. A
+      collapsed unit is a PLAIN NixOS module: drop the wrapper, or put the file
+      back at <kind>/<name>/flake.nix and declare its input
+    success_msg: >-
+      {{ fleet_collapsed_scan.files | length }} collapsed unit(s) carry no
+      flake wrapper
+
+# Now the positive half, which is what makes the collapse safe and not just
+# tidy. Each of these files has to be a value a module list can TAKE, because
+# the composer hands it straight to `imports`. We prove that the cheap way, by
+# importing the file and asking what it is. Importing a module evaluates the
+# lambda, not the config, so this costs nothing and builds nothing.
+# --readonly-mode tells Nix that too. A parse error fails the same call, which
+# is the other half of "it still works as a file".
+#
+# The composer's `export.systems` wraps each of these in
+# `lib.seq (import ./systems/<name>.nix)` for the same property, but a
+# different caller reaches it. That one fires for anything that evaluates the
+# flake. This one fires for anything that runs the gate. Neither covers the
+# other.
+#
+# A function OR an attrset: `imports` takes both. Demanding a function for a
+# system and an attrset for a role would describe today's six files, five
+# lambdas and one `{}`, instead of the property.
+#
+# nix-instantiate is not treated as optional tooling. By this point the gate
+# has already evaluated the fleet with `nix`, and nix-instantiate ships inside
+# that same nix, so a missing one is an error rather than a skip. A check that
+# quietly does nothing is the drift these checks exist to stop.
+- name: Import each one and ask what it is
+  ansible.builtin.command:
+    argv:
+      - nix-instantiate
+      - --eval
+      - --readonly-mode
+      - -E
+      - >-
+        let v = import "{{ item }}"; in
+        if builtins.isFunction v then "lambda"
+        else if builtins.isAttrs v then "attrset"
+        else builtins.typeOf v
+  loop: "{{ fleet_collapsed_scan.files | map(attribute='path') | sort(case_sensitive=true) }}"
+  loop_control:
+    label: "{{ item | relpath(repo_dir) }}"
+  register: fleet_collapsed_probe
+  changed_when: false
+  check_mode: false
+  failed_when: false
+
+- name: Each one parses, and is a value a module list can take
+  ansible.builtin.assert:
+    that:
+      - item.rc == 0
+      - item.stdout | trim | replace('\"', '') in ['lambda', 'attrset']
+    fail_msg: >-
+      {{ item.item | relpath(repo_dir) }}:
+      {{ ('does not parse or does not evaluate, so the composer cannot import
+           it as a module: ' ~ (item.stderr_lines | select('search', '^error:.+')
+                                | list | last | default(item.stderr | trim, true)))
+         if item.rc != 0 else
+         ('evaluates to a ' ~ (item.stdout | trim | replace('"', '')) ~ ', which a
+           module list cannot take -- a collapsed unit is a NixOS module, so it must
+           be a function of its module arguments or an attrset of options, and the
+           composer puts it straight into `imports`') }}
+    quiet: true
+  loop: "{{ fleet_collapsed_probe.results }}"
+  loop_control:
+    label: "{{ item.item | relpath(repo_dir) }}"

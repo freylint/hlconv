@@ -1,0 +1,76 @@
+# The graph checks' constants. ../tasks/graph/main.yml loads this file by name,
+# so none of it is in scope for the role's other operations.
+#
+# All of it used to be module-level constants in bin/check_graph.py.
+---
+# (6) the roles on disk are exactly the ones a playbook can reach.
+#
+# A CLOSED MAP, not a count. It used to say "expected exactly one endpoint role
+# 'fleet'", and what that protected still holds: the fleet's five operations
+# are entry points of one role, not five roles. That was measured, and
+# splitting them scored worst of the ten designs. But the single-role form also
+# banned, by accident, a role for anything that is not the fleet.
+#
+# So a role is listed here or it is an error, and each listed role is checked
+# against its own playbook. A fourth role with no entry here still fails, and
+# that is worth keeping. Do not get around it with a glob over ansible/roles/*.
+# The fleet's operations must not quietly become roles of their own, and they
+# cannot, because `fleet` is the only name mapped to ansible/playbook.yml.
+fleet_endpoint_playbooks:
+  fleet: ansible/playbook.yml
+  cicd: ansible/cicd.yml
+  docs: ansible/docs.yml
+
+# (13) the allowlist for relative paths written in prose, and it is tiny on
+# purpose. Each entry is a string that looks like a path and is not one. A
+# reference that is simply WRONG does not belong here.
+fleet_prose_paths:
+  # An example argument to steam-run, not a file in this repo.
+  - ./some-prebuilt-binary
+  # Past tense: this file used to be at that path, which is why it is not
+  # there now. It lives at systems/hardware-nixos.nix today, one level up from
+  # the systems/hardware-nixos/ directory it used to be a flake in. So the
+  # reference is written for that depth: ../system/hardware.nix, not
+  # ../../system/hardware.nix. It is an exact string on purpose. A prefix or a
+  # glob here would let through a reference that is simply wrong.
+  - ../system/hardware.nix
+
+# Per-file partners to the list above, for the YAML brought into scope by (13).
+# These are kept per file instead of added to the global list because each one
+# says something about one file's history, and a global entry would let the
+# same string through everywhere, including in the .nix files, where it would
+# be a real bug.
+#
+# Both are the same case: past tense, "the Ansible-side home of what this file
+# USED TO BE", which is why the file is not there.
+fleet_prose_paths_by_file:
+  ansible/inventory/group_vars/all.yml:
+    # Past tense: fleet-wide policy IS this file now.
+    - ../../roles/fleet/files/fleet/policy.nix
+  ansible/inventory/host_vars/nixos.yml:
+    # Past tense: host nixos IS this file now.
+    - ../../roles/fleet/files/fleet/hosts/nixos.nix
+
+# A relative path written in prose. It needs a leading ./ or ../ run, which is
+# what keeps it from matching Jinja (`{{ u.input }}`) or a dotted attribute
+# path.
+fleet_prose_ref_regex: '(?<![\w./])(\.{1,2}(?:/[\w.@*-]+)+)'
+
+# A markdown link, with the anchor stripped rather than checked. Copying a
+# renderer's slug rules would be a second implementation, and a wrong anchor
+# still lands the reader on the right document.
+fleet_md_link_regex: '\]\(([^)\s]+)\)'
+
+# (18) the shape of a flake output set left behind in a file that is not named
+# flake.nix.
+#
+# The match is anchored on POSITION, not on the bare word, because these files
+# are NixOS modules and `description =` belongs inside one: an option
+# declaration, a systemd unit, an assertion message (measured:
+# systems/desktop.nix has two at indent 4). A flake's output set is top-level,
+# and alejandra writes a top-level attribute at indent 0 to 2, so the anchor is
+# "at most two spaces in". The three fleet output names need no anchor, because
+# they cannot show up in a module at any depth.
+fleet_unit_flake_regexes:
+  - '^ {0,2}(description|outputs)\s*='
+  - '^\s*(fleetSystem|fleetFeature|fleetRole)\s*='

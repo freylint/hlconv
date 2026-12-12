@@ -6,8 +6,8 @@
 # activates a new generation on a running NixOS host. This one kexecs into an
 # installer and repartitions. Running it by accident on a live host destroys
 # that host, so all three ways in are deliberate. Its play is tagged `never`,
-# `fleet install` refuses to address the whole fleet without a host, and it
-# asks before destroying anything.
+# it refuses to address the whole fleet without a host (the first assert
+# below), and it asks before destroying anything.
 #
 # It does not decide the partition layout. That comes from `fleet_host.disk` in
 # ../../../inventory/host_vars/<name>.yml, read through disko and evaluated
@@ -30,6 +30,35 @@
 # sends the reader off to edit a file that is already right. The usual cause is
 # `--skip-tags check`, which is the documented way to skip the gate. That is
 # exactly when install must not guess.
+# One host at a time, named. This used to be a guard in ../../../bin/fleet:
+#
+#   fleet: install names one host: fleet install <host>
+#          (it wipes that host's disk, so it will not address the fleet)
+#
+# It sits here instead, in the operation that does the damage, for two reasons.
+# The CLI's copy could only protect a run that went THROUGH the CLI, so
+# `ansible-playbook playbook.yml --tags install` walked straight past it. And a
+# guard on an operation belongs to the operation: this is the only file that
+# knows what install costs.
+#
+# `ansible_limit` is the --limit the run was given. The CLI builds
+# `control:<host>` from the host named on its command line, so a named host
+# arrives here as a limit with that host in it. No limit at all means this play
+# got every host in the fleet.
+- name: This run names one host
+  ansible.builtin.assert:
+    that: ansible_limit | default('') | length > 0
+    fail_msg: >-
+      install names one host: `fleet install <host>`, or
+      `--limit control:<host>` if you are driving ansible-playbook yourself. It
+      wipes that host's disk, so it will not address the fleet. This play
+      matched {{ ansible_play_hosts_all | length }} host(s).
+    # `| default` on BOTH messages, not just the one that is about to be
+    # printed. Ansible resolves fail_msg and success_msg before it evaluates
+    # `that`, so a bare `ansible_limit` here turned the refusal into
+    # "'ansible_limit' is undefined" -- a loud failure about the wrong thing.
+    success_msg: "install is limited to {{ ansible_limit | default('(none)') }}"
+
 - name: The gate published the fleet's description of itself
   ansible.builtin.assert:
     that: hostvars['localhost'].fleet is defined

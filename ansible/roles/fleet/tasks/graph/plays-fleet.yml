@@ -1,0 +1,75 @@
+# (10) and (11): the two things that belong to the fleet's playbook alone.
+#
+# These are not folded into ./operations.yml, on purpose. That file is about a
+# shape three roles share. These are about one play each, named: the gate, and
+# the install.
+- name: The gate play's host pattern
+  ansible.builtin.set_fact:
+    fleet_gate_hosts: >-
+      {{ op_entries | selectattr('entry', 'equalto', 'check') | map(attribute='hosts')
+         | first | default('', true) }}
+
+- name: The gate play is tagged `always`
+  ansible.builtin.assert:
+    that: >-
+      op_entries | selectattr('entry', 'equalto', 'check')
+      | selectattr('play_tags', 'contains', 'always') | list | length > 0
+    fail_msg: >-
+      playbook.yml: the play that runs the `check` operation is not tagged
+      `always`, so a single-operation run (fleet switch) would touch hosts with
+      no gate in front of it
+    success_msg: "the gate runs before every operation"
+  when: "'check' in op_on_disk"
+
+- name: The install play is tagged `never`
+  ansible.builtin.assert:
+    that: >-
+      op_entries | selectattr('entry', 'equalto', 'install')
+      | selectattr('play_tags', 'contains', 'never') | list | length > 0
+    fail_msg: >-
+      playbook.yml: the play that runs the `install` operation is not tagged
+      `never`, so the operation that wipes a disk is in the default run
+    success_msg: "the operation that wipes a disk is not in the default run"
+  when: "'install' in op_on_disk"
+
+# (11) the gate is its own PLAY with its own host pattern, so every --limit the
+# CLI builds has to keep that pattern in range. `tags: always` does not save
+# it. Tags pick which TASKS run; --limit picks which HOSTS a play gets, and a
+# play with no hosts runs no tasks, whatever its tags say. Measured, with
+# `fleet switch nixos`:
+#
+#   PLAY [Gate the fleet before touching any host] ****
+#   skipping: no hosts matched
+#
+# Then the switch ran, ungated, exit 0. That is the same "looks like it worked"
+# failure as a bare include, reached a different way.
+#
+# The CLI is the one piece of this that could not become a task file. It is
+# what LAUNCHES ansible-playbook, so it has to refuse a typo'd operation and
+# build the --limit before Ansible exists. See ../../../../bin/fleet.
+- name: Read the CLI
+  ansible.builtin.slurp:
+    src: "{{ repo_dir }}/ansible/bin/fleet"
+  register: fleet_cli
+
+- name: The CLI builds a --limit
+  ansible.builtin.assert:
+    that: "fleet_cli_limits | length > 0"
+    fail_msg: >-
+      ansible/bin/fleet: builds no --limit, so naming a host does nothing and
+      every operation addresses the whole fleet
+    success_msg: "the CLI narrows a run to the host that was named"
+  vars:
+    fleet_cli_limits: "{{ fleet_cli.content | b64decode | regex_findall('--limit\\s+\"([^\"]*)\"') }}"
+  when: fleet_gate_hosts | length > 0
+
+- name: Every --limit the CLI builds keeps the gate play in range
+  ansible.builtin.assert:
+    that: "fleet_gate_hosts in item.split(':')"
+    fail_msg: >-
+      ansible/bin/fleet: --limit "{{ item }}" does not include
+      '{{ fleet_gate_hosts }}', the gate play's host pattern, so naming a host
+      would leave the gate with no hosts matched and run the operation ungated
+    quiet: true
+  loop: "{{ fleet_cli.content | b64decode | regex_findall('--limit\\s+\"([^\"]*)\"') }}"
+  when: fleet_gate_hosts | length > 0

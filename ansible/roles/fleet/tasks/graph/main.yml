@@ -1,0 +1,130 @@
+# GRAPH CHECKS ACROSS THE ANSIBLE/NIX BOUNDARY, run before Nix does.
+#
+# This directory is what used to be bin/check_graph.py. It keeps the one
+# real win of that design: a single step that sees every role, every host and
+# every capability at once can check the GRAPH, and no amount of narrowing the
+# option universe looks at that.
+#
+# It is a step of the `check` operation, not an operation of its own, which is
+# why it lives in a subdirectory. The role's operations are the task files
+# directly under ../, and ./operations.yml holds that set to four places at
+# once.
+#
+# Here is what each file catches that the Nix side cannot. The numbers are the
+# ones the python checker used, kept so that the comments all over this repo
+# that cite "check (13)" still find their check.
+#
+#   ./flake.yml             where the flake is, found rather than trusted, by
+#                           the one tracked flake.lock; (12) the inventory's
+#                           declaration of it; and the refusal to let the
+#                           GENERATED flake root be committed. ../check.yml
+#                           includes this one FIRST, before the render, because
+#                           everything the gate does is built from that path
+#   ./roles.yml             (2) a dependency on a role that does not exist,
+#                           (3) a `composes:` line that disagrees with the
+#                           role's files, (6) the set of roles
+#   ./operations.yml        (6)-(9), (16), (19): one role's operations agreeing
+#                           in all four places at once, plus the three tag
+#                           traps. Included once per role.
+#   ./plays-fleet.yml       (10) the gate play tagged `always` and the install
+#                           play tagged `never`, (11) a --limit that keeps the
+#                           gate play in range
+#   ./plays-cicd.yml        (16)'s `never` on the play that switches this
+#                           machine
+#   ./plays-docs.yml        (19)'s FLIPPED rule: `never` on a read-only
+#                           operation is the bug
+#   ./refs.yml              (13) a relative path in a comment that does not
+#                           resolve, (14) the same for markdown links
+#   ./collapsed-units.yml   (18) a collapsed unit still carrying a flake output
+#                           set, and the positive half: each one parses and is
+#                           a value a module list can take
+#   ./composer.yml          (17) a generated composer that is behind the data
+#                           it was compiled from
+#   ./export.yml            (1) an inventory host with no host_vars file behind
+#                           it or the other way round, (4) a capability or
+#                           feature name that does not exist, (5) a host role
+#                           with no kernel, a host with no filesystems, a disk
+#                           named by an unstable path, and a capability nobody
+#                           requests
+#
+# TWO CHECKS ARE GONE, and both because what they checked is gone with them:
+#
+#   (15) the shell copy of the flake-discovery rule agreeing with the python
+#        one. roles/cicd/files/lib/flake.sh carried that rule in bash because
+#        the cicd role's two shell scripts needed the answer before any python
+#        this flake pins exists. Those scripts are task files now and ask
+#        ./flake.yml, so there is one copy inside the repo's tooling and
+#        nothing left to compare. install.sh keeps its own inline copy on
+#        purpose and was never checked, for the reason written there.
+#
+# ONE CHECK IS NEW: ./flake.yml refuses a TRACKED ../../files/flake.nix. That
+# file is generated on every gate run, and a generated file in git is two
+# copies of one decision.
+#   the PyYAML guards. The python checker and compiler each began by failing
+#        with "this needs PyYAML", because both were loose scripts that could
+#        be run by any interpreter on PATH. Ansible brings its own YAML
+#        reader, so there is no interpreter left to guess at.
+- name: The graph checks' own constants
+  ansible.builtin.include_vars:
+    file: graph.yml
+
+- name: The hosts this fleet deploys
+  ansible.builtin.set_fact:
+    fleet_inventory_hosts: >-
+      {{ groups['all'] | default([]) | difference(groups['control'] | default([]))
+         | sort(case_sensitive=true) | list }}
+
+- name: The roles
+  ansible.builtin.include_tasks: graph/roles.yml
+
+# One role at a time, each followed by the checks that belong to it alone. The
+# four flags are named decisions, not branches on a role name: see
+# ./operations.yml.
+- name: The fleet's operations
+  ansible.builtin.include_tasks: graph/operations.yml
+  vars:
+    op_role: fleet
+    # The fleet's rule is narrower: `import_role` is wrong here only for an
+    # entry point that has a REQUIRED argument, because that is the failure.
+    op_import_forbidden: false
+    op_never_escape: true
+
+- name: Remember how many operations the fleet has
+  ansible.builtin.set_fact:
+    fleet_operation_count: "{{ op_on_disk | length }}"
+
+- name: The fleet's own plays
+  ansible.builtin.include_tasks: graph/plays-fleet.yml
+
+- name: The cicd role's operations
+  ansible.builtin.include_tasks: graph/operations.yml
+  vars:
+    op_role: cicd
+    op_import_forbidden: true
+    op_never_escape: true
+
+- name: The cicd role's plays
+  ansible.builtin.include_tasks: graph/plays-cicd.yml
+
+- name: The docs role's operations
+  ansible.builtin.include_tasks: graph/operations.yml
+  vars:
+    op_role: docs
+    op_import_forbidden: true
+    # `never` is the bug in this role, so it gets no escape from the tag rule.
+    op_never_escape: false
+
+- name: The docs role's plays
+  ansible.builtin.include_tasks: graph/plays-docs.yml
+
+- name: Cross-references in the prose
+  ansible.builtin.include_tasks: graph/refs.yml
+
+- name: The collapsed units
+  ansible.builtin.include_tasks: graph/collapsed-units.yml
+
+- name: The generated composer
+  ansible.builtin.include_tasks: graph/composer.yml
+
+- name: The fleet's own description of itself
+  ansible.builtin.include_tasks: graph/export.yml

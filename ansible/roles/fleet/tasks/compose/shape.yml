@@ -1,0 +1,65 @@
+# One hand-written mapping against one CLOSED schema.
+#
+# Included once per record by ./validate.yml, which passes:
+#   shape_label   the file, named the way a reader of it would
+#   shape_path    the dotted key path inside that file
+#   shape_record  the mapping as authored
+#   shape_schema  one of ../../vars/main.yml's `fleet_schemas` entries
+#
+# CLOSED is the point. A compiler that throws away keys it does not know loses
+# a capability request without a word, so an unknown key is an error that lists
+# the known ones.
+- name: "{{ shape_label }}: {{ shape_path }}: only keys this section has"
+  ansible.builtin.assert:
+    that: "shape_record.keys() | difference(shape_schema.keys() | list) | length == 0"
+    fail_msg: >-
+      {{ shape_label }}: {{ shape_path }}: unknown key(s)
+      {{ shape_record.keys() | difference(shape_schema.keys() | list) | sort(case_sensitive=true) | join(', ') }}
+      (known: {{ shape_schema.keys() | sort(case_sensitive=true) | join(', ') }})
+    quiet: true
+
+# A key with a `default:` is optional; a key without one is required. That is
+# the one rule in ../../vars/main.yml, and `rejectattr('value.default',
+# 'defined')` is it, read back. There used to be a `required:` flag as well,
+# which meant the same thing twice and could disagree with itself.
+- name: "{{ shape_label }}: {{ shape_path }}: every required key"
+  ansible.builtin.assert:
+    that: >-
+      shape_schema | dict2items | rejectattr('value.default', 'defined') | map(attribute='key')
+      | difference(shape_record.keys() | list) | length == 0
+    fail_msg: >-
+      {{ shape_label }}: {{ shape_path }}: missing required key(s)
+      {{ shape_schema | dict2items | rejectattr('value.default', 'defined') | map(attribute='key')
+         | difference(shape_record.keys() | list) | sort(case_sensitive=true) | join(', ') }}
+    quiet: true
+
+# Every field is checked against the type it should be, because YAML 1.1 reads
+# `on`, `yes` and `off` as booleans and `"true"` as a string, and nothing later
+# can tell the difference. `is boolean` is tested BEFORE `is integer` on
+# purpose: in python a bool is a kind of int, so `tier: yes` would otherwise
+# pass as 1.
+- name: "{{ shape_label }}: {{ shape_path }}: every value is the type it should be"
+  ansible.builtin.assert:
+    that:
+      - >-
+        (shape_schema[field.key].type == 'string' and field.value is string)
+        or (shape_schema[field.key].type == 'integer' and field.value is not boolean and field.value is integer)
+        or (shape_schema[field.key].type == 'boolean' and field.value is boolean)
+        or (shape_schema[field.key].type == 'mapping' and field.value is mapping)
+        or (shape_schema[field.key].type == 'strlist'
+            and field.value is sequence and field.value is not string and field.value is not mapping
+            and (field.value | reject('string') | list | length == 0))
+    fail_msg: >-
+      {{ shape_label }}: {{ shape_path }}.{{ field.key }}: expected
+      {{ {'string': 'a string', 'integer': 'an integer', 'boolean': 'a boolean',
+          'mapping': 'a mapping', 'strlist': 'a list of strings'}[shape_schema[field.key].type] }},
+      got {{ field.value | to_json }}
+    quiet: true
+  loop: "{{ shape_record | dict2items | selectattr('key', 'in', shape_schema.keys() | list) | list }}"
+  loop_control:
+    # `field`, not the default `item`: ./validate.yml passes this file's four
+    # arguments as `vars:`, which Ansible resolves LAZILY, inside this file. An
+    # `item` here would rebind the one those expressions name, and every
+    # message would then describe the wrong record.
+    loop_var: field
+    label: "{{ field.key }}"

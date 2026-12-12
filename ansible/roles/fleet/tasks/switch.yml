@@ -1,12 +1,12 @@
 # One host, one switch. NixOS activation is atomic, so exactly one command here
 # changes a system.
 #
-# This is also the repo's only definition of "deploy this machine". deploy.sh
-# calls this operation instead of carrying a second copy of the steps.
-# tasks/main.yml says why two copies cannot both be true. deploy.sh kept only
-# what has to happen *before* Nix evaluates anything, which is staging the
-# flake's tracked paths. tasks/check.yml stages before it evaluates for the
-# same reason.
+# This is also the repo's only definition of "deploy this machine". The cicd
+# role's `deploy` operation (../../cicd/tasks/deploy.yml) calls it instead of
+# carrying a second copy of the steps. ./main.yml says why two copies cannot
+# both be true. That operation keeps only what has to happen *before* Nix
+# evaluates anything, which is staging the flake's tracked paths. ./check.yml
+# stages before it evaluates for the same reason.
 - name: Record the current generation
   ansible.builtin.command:
     cmd: readlink -f /run/current-system
@@ -54,39 +54,46 @@
 # Opt-in, and off for a fleet deploy on purpose. `serial: 1` plus the health
 # gate is what makes an unattended fleet run safe, and one prompt per host means
 # an operator sits through N prompts, which is how a confirmation stops being
-# read. deploy.sh turns it on, because one machine with somebody sitting at it
-# is the case where a person *can* read the diff.
-- name: Confirm the switch
-  ansible.builtin.pause:
-    prompt: "Switch {{ nix_attr }} to it? [y/N]"
-  register: confirm
-  delegate_to: localhost
+# read. The cicd role's `deploy` turns it on, because one machine with somebody
+# sitting at it is the case where a person *can* read the diff.
+#
+# The prompt and its verdict share one guard, so it is written ONCE, on a
+# block. It used to be copied onto both tasks, with a comment on the second
+# saying it was "guarded on the same two conditions as the pause" -- which is
+# the thing a block says by construction.
+#
+# The guard has to be a guard, not part of `that:`. An assert that ran when no
+# confirmation was asked for would have to say something about a prompt that
+# never happened, and under --check, where nothing switches, "nixos: switching"
+# is exactly that kind of lie.
+- name: Confirm before activating
   when:
     - fleet_switch_confirm | default(false) | bool
     - not ansible_check_mode
+  block:
+    - name: Confirm the switch
+      ansible.builtin.pause:
+        prompt: "Switch {{ nix_attr }} to it? [y/N]"
+      register: confirm
+      # The pause asks on the control node, where the operator is. The assert
+      # below is not delegated: `confirm` is registered against this host
+      # either way, and the verdict is about this host.
+      delegate_to: localhost
 
-# This is guarded on the same two conditions as the pause. Putting them inside
-# `that:` instead would leave the assert running when no confirmation was asked
-# for, and then it has to say something about a prompt that never happened.
-# Under --check, where nothing switches, "nixos: switching" is exactly that kind
-# of lie.
-- name: Abort unless confirmed
-  ansible.builtin.assert:
-    that: (confirm.user_input | default('') | lower) is match('y')
-    # `pause` reads nothing when stdin is not a terminal. It returns an empty
-    # user_input instead of waiting, so a piped run or a CI run lands here.
-    # Failing is the right direction, but the message has to say why. An empty
-    # answer and a typed "n" give the same verdict and are very different
-    # mistakes.
-    fail_msg: >-
-      aborted; {{ nix_attr }} was not activated
-      {{ "(no answer: stdin is not a terminal. Use deploy -y, or pass
-      fleet_switch_confirm=false, for a run with nobody watching)"
-         if (confirm.user_input | default('')) == '' else "" }}
-    success_msg: "{{ nix_attr }}: confirmed, switching"
-  when:
-    - fleet_switch_confirm | default(false) | bool
-    - not ansible_check_mode
+    - name: Abort unless confirmed
+      ansible.builtin.assert:
+        that: (confirm.user_input | default('') | lower) is match('y')
+        # `pause` reads nothing when stdin is not a terminal. It returns an
+        # empty user_input instead of waiting, so a piped run or a CI run lands
+        # here. Failing is the right direction, but the message has to say why.
+        # An empty answer and a typed "n" give the same verdict and are very
+        # different mistakes.
+        fail_msg: >-
+          aborted; {{ nix_attr }} was not activated
+          {{ "(no answer: stdin is not a terminal. Pass
+          fleet_switch_confirm=false for a run with nobody watching)"
+             if (confirm.user_input | default('')) == '' else "" }}
+        success_msg: "{{ nix_attr }}: confirmed, switching"
 
 - name: Switch
   ansible.builtin.command:

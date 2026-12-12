@@ -1,0 +1,171 @@
+# (2) a role that depends on a role which does not exist, (3) a `composes:`
+# line that disagrees with the role's own files, and (6) the set of roles.
+#
+# Tier declarations live in meta/nix.yml, not meta/main.yml. Ansible checks
+# main.yml against a closed schema and refuses a role with an unknown top-level
+# key:
+#   ERROR! Unexpected key in role meta: nix
+# So a custom block there breaks `ansible-playbook` outright, even
+# --syntax-check. Dependencies still come from main.yml, which is where Ansible
+# reads them.
+- name: Find the roles
+  ansible.builtin.find:
+    paths: "{{ repo_dir }}/ansible/roles"
+    file_type: directory
+    recurse: false
+  register: fleet_role_dirs
+
+- name: Each role declares its tier in meta/nix.yml
+  ansible.builtin.stat:
+    path: "{{ repo_dir }}/ansible/roles/{{ item }}/meta/nix.yml"
+  loop: "{{ fleet_role_names }}"
+  register: fleet_role_nix_stat
+  vars:
+    fleet_role_names: >-
+      {{ fleet_role_dirs.files | map(attribute='path') | map('basename')
+         | sort(case_sensitive=true) | list }}
+
+- name: A role with no meta/nix.yml
+  ansible.builtin.assert:
+    that: item.stat.exists
+    fail_msg: "role {{ item.item }}: no meta/nix.yml declaring its tier"
+    quiet: true
+  loop: "{{ fleet_role_nix_stat.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+
+- name: Read each role's metadata
+  ansible.builtin.slurp:
+    src: "{{ repo_dir }}/ansible/roles/{{ item.0 }}/meta/{{ item.1 }}"
+  loop: "{{ fleet_role_dirs.files | map(attribute='path') | map('basename')
+            | sort(case_sensitive=true) | product(['main.yml', 'nix.yml']) | list }}"
+  loop_control:
+    label: "{{ item.0 }}/{{ item.1 }}"
+  register: fleet_role_meta_slurp
+
+- name: Key the role metadata by role name
+  ansible.builtin.set_fact:
+    fleet_role_meta: >-
+      {%- set out = {} -%}
+      {%- for r in fleet_role_meta_slurp.results -%}
+      {%- set name = r.item.0 -%}
+      {%- set which = 'main' if r.item.1 == 'main.yml' else 'nix' -%}
+      {%- set _ = out.update({name: (out[name] | default({}))
+                              | combine({which: r.content | b64decode | from_yaml | default({}, true)})}) -%}
+      {%- endfor -%}
+      {{ out }}
+
+- name: Every role declares a tier
+  ansible.builtin.assert:
+    that: "'tier' in fleet_role_meta[item].nix"
+    fail_msg: "role {{ item }}: meta/nix.yml has no tier"
+    quiet: true
+  loop: "{{ fleet_role_meta.keys() | sort(case_sensitive=true) }}"
+
+# (6) the roles on disk are exactly the ones a playbook can reach. See
+# ../../vars/graph.yml for why this is a closed map rather than a count.
+- name: The roles on disk are exactly the ones a playbook reaches
+  ansible.builtin.assert:
+    that: "fleet_role_meta.keys() | sort(case_sensitive=true) | list == fleet_endpoint_playbooks.keys() | sort(case_sensitive=true) | list"
+    fail_msg: >-
+      ansible/roles: expected exactly
+      [{{ fleet_endpoint_playbooks.keys() | sort(case_sensitive=true) | join(', ') }}],
+      found [{{ fleet_role_meta.keys() | sort(case_sensitive=true) | join(', ') | default('none', true) }}];
+      a role needs an entry in vars/graph.yml's `fleet_endpoint_playbooks` and
+      a playbook that reaches it, and the fleet's operations are entry points
+      of one role, not roles of their own
+    success_msg: >-
+      {{ fleet_role_meta.keys() | length }} role(s), each with a playbook that
+      reaches it
+
+# What used to live here: check (2)'s flipped-tier-dependency test, a tier
+# order map, and a comparison that refused a downward edge. It could not fire.
+# All three roles declare `dependencies: []`, each on purpose, and each says so
+# in its own meta/main.yml. An edge would pull the other role's tasks into this
+# role's run under this role's tag rules, which for cicd or docs means a second
+# path to a switch. With no edge anywhere, a tier comparison has nothing to
+# compare, and the loop below is still all that can fire.
+#
+# So the condition for bringing it back is sharp: the day any role declares a
+# real dependency, restore it. An edge from tier 1 to tier 5 is the hierarchy
+# turned upside down, and nothing else looks for one.
+# A dependency is written either as a role NAME or as a mapping with a `role:`
+# key. Ansible takes both, so both are flattened to a name here.
+- name: Name every dependency
+  ansible.builtin.set_fact:
+    fleet_role_deps: >-
+      {%- set out = {} -%}
+      {%- for r in fleet_role_meta.keys() | sort(case_sensitive=true) -%}
+      {%- set deps = [] -%}
+      {%- for d in fleet_role_meta[r].main.dependencies | default([], true) -%}
+      {%- set _ = deps.append(d if d is string else (d.role | default(''))) -%}
+      {%- endfor -%}
+      {%- set _ = out.update({r: deps}) -%}
+      {%- endfor -%}
+      {{ out }}
+
+- name: Every role a role depends on exists
+  ansible.builtin.assert:
+    that: "fleet_role_deps[item] | difference(fleet_role_meta.keys() | list) | length == 0"
+    fail_msg: >-
+      role {{ item }}: depends on unknown role
+      {{ fleet_role_deps[item] | difference(fleet_role_meta.keys() | list) | join(', ') }}
+    quiet: true
+  loop: "{{ fleet_role_meta.keys() | sort(case_sensitive=true) }}"
+
+# (3) the `composes:` line has to match the files, both ways.
+#
+# Why this changed. It used to be a flat ban: an orchestration role must not
+# compose config, so `composes: false`, because composition belonged in the
+# flake. That decision has since been reversed. Ansible is the stack that
+# composes now: this role writes the composer itself, from
+# ../../templates/composed.nix.j2, before anything evaluates. A ban would now
+# fail the correct architecture.
+#
+# Deleting the check would have been worse. Nothing else reads `composes:`, so
+# it would turn into free text, and a declaration nothing checks is the quiet
+# drift these checks exist to stop. What is left is the part with teeth: the
+# metadata and the files agree. `composes: true` with nothing that composes is
+# a wish. `composes: false` next to a template that writes .nix is a false
+# claim about where composition happens.
+# Only for a role that HAS a templates/ directory. `find` warns rather than
+# fails on a path that is not there, and a warning in a gate is noise that
+# teaches an operator to skim. A role with no templates/ has no templates,
+# which is what `| default([])` below says.
+- name: Look for each role's templates
+  ansible.builtin.find:
+    paths: "{{ repo_dir }}/ansible/roles/{{ item }}/templates"
+    patterns: "*.j2"
+    recurse: true
+  loop: "{{ fleet_role_meta.keys() | sort(case_sensitive=true) }}"
+  register: fleet_role_templates
+  when: "(repo_dir ~ '/ansible/roles/' ~ item ~ '/templates') is directory"
+
+- name: A role that claims to compose has something that composes
+  ansible.builtin.assert:
+    that: "item.files | default([]) | length > 0"
+    fail_msg: >-
+      role {{ item.item }}: meta/nix.yml declares `composes: true` but
+      ansible/roles/{{ item.item }}/templates/ holds no .j2, so nothing in the
+      role composes anything -- render the configuration from a template or set
+      `composes: false`
+    quiet: true
+  loop: "{{ fleet_role_templates.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+  when: fleet_role_meta[item.item].nix.composes | default(false)
+
+- name: A role that renders .nix says so
+  ansible.builtin.assert:
+    that: "item.files | default([]) | map(attribute='path') | select('search', '\\.nix\\.j2$') | list | length == 0"
+    fail_msg: >-
+      role {{ item.item }}: meta/nix.yml declares `composes: false` but
+      {{ item.files | default([]) | map(attribute='path') | select('search', '\.nix\.j2$')
+         | map('relpath', repo_dir) | join(', ') }}
+      renders a .nix into the flake, so the role composes configuration and the
+      declaration is false -- set `composes: true`
+    quiet: true
+  loop: "{{ fleet_role_templates.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+  when: not (fleet_role_meta[item.item].nix.composes | default(false))

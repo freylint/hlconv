@@ -1,0 +1,40 @@
+# (17) the generated composer has to be what the fleet's data compiles to.
+#
+# The fleet's hand-written data sits in Ansible's definition files, and
+# ../../templates/composed.nix.j2 turns it into composed.nix, which the root
+# flake imports. A generated file can be out of date, and that is the one thing
+# a Nix surface could never be: a composer compiled from the previous fleet is
+# VALID Nix. It evaluates cleanly and describes the wrong machine, and the
+# language cannot see the YAML to compare against. So freshness is a gate check
+# or it is nothing.
+#
+# This renders the template a second time, in CHECK MODE, which writes nothing
+# and reports whether the bytes would differ. It runs AFTER ../compose/, so in
+# a healthy tree it is always clean, which is exactly what the python compiler's
+# `--check` did from the same position in the sequence. What it catches is the
+# render not being idempotent: the same data producing different bytes twice,
+# which would mean the composer in git could never be trusted to match the data
+# even right after a gate run.
+#
+# `--diff` is what makes the failure readable. A byte comparison is what makes
+# it exact, and the diff is for the reader: "it is stale" on its own sends an
+# operator off to diff a generated file by hand.
+- name: The composer is what the fleet's data compiles to
+  ansible.builtin.template:
+    src: composed.nix.j2
+    dest: "{{ repo_dir }}/{{ fleet_compose_composed_file }}"
+    mode: "0644"
+    lstrip_blocks: true
+  check_mode: true
+  diff: true
+  register: fleet_composer_recheck
+
+- name: Refuse a composer that is not what it would be compiled again
+  ansible.builtin.assert:
+    that: not fleet_composer_recheck.changed
+    fail_msg: >-
+      {{ fleet_compose_composed_file }} is not what
+      ../../templates/composed.nix.j2 renders from the fleet's data on a second
+      pass, so the render is not idempotent and the composer in git can never
+      be trusted to match the data. Read the diff above.
+    success_msg: "{{ fleet_compose_composed_file }} is up to date"

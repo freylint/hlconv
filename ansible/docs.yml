@@ -12,11 +12,10 @@
 # matter of taste:
 #
 #  1. Use `include_role` with an `apply:` block. Never a bare dynamic include,
-#     and never `import_role`. A bare include does not pass its tags to the
-#     tasks it includes, so `--tags format` once ran the include and skipped
-#     its body: one operation asked for, nothing run, no message, exit 0.
-#     `import_role` fixes that and breaks something else. Ansible then checks
-#     every imported entry point's arguments on every run.
+#     which runs nothing and exits 0, and never `import_role`, which makes one
+#     operation's required argument required fleet-wide. Both failures, both
+#     measurements, and the check that refuses an include without an `apply:`
+#     block are in roles/fleet/tasks/graph/operations.yml.
 #
 #  2. One operation per play, with its own tag, so adding a second operation
 #     here later cannot run as a side effect of asking for this one.

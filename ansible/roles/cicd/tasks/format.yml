@@ -1,32 +1,306 @@
-# Format, or check the formatting of, every Nix and shell file in the work tree.
+# Format every Nix and shell file in this worktree, or check that they are
+# formatted.
 #
-# This runs ../files/format.sh rather than saying the same thing again. The
-# script finds the files from git. It pins its formatters with --inputs-from the
-# fleet's flake, so the version that formats here is the version the flake pins.
-# A `command: alejandra` in this file could not promise that.
+# Nix goes through alejandra and shell through shfmt. Both come from the dev
+# shell. Outside it, they are fetched from the fleet's own nixpkgs, so a plain
+# login works too.
 #
-# `chdir` is the repo root, not the role. format.sh finds the work tree with
-# `git rev-parse --show-toplevel`, and falls back to its own location. Both work
-# from anywhere, but running it at the root keeps its output readable.
-- name: Format the work tree
-  ansible.builtin.command:
-    # Use argv here. `cmd` takes a string, so it turns a whole list into one.
-    # Measured as
-    #   No such file or directory: b'[/.../files/format.sh,'
-    # That looks like a missing script and is really a quoting bug.
-    argv: "{{ [role_path ~ '/files/format.sh'] + cicd_format_args }}"
-    chdir: "{{ repo_dir }}"
-  register: cicd_format
-  # The script's own exit status is the answer. 0 means formatted or already
-  # clean. Non-zero means unformatted, with -c, or a tool that could not start.
-  # Nothing here reads anything more into it.
-  changed_when: "'-c' not in cicd_format_args"
-  tags: [format]
+# This used to be files/format.sh, a 238-line bash program, and the task file
+# ran it. The rule this follows is the one ../../docs/tasks/tree.yml already
+# wrote down. A shebang, an argument parser and a file of its own have to earn
+# their place against the commands that actually run. Here they did not.
+#
+# Every part of that script is a thing Ansible already does: a command, a loop,
+# a list, an assertion. Three of them were bash working around not being able
+# to read the inventory:
+#
+#   * `discover_flake_subdir`, 83 lines in files/lib/flake.sh, to find the
+#     flake the formatters are pinned from. The inventory declares it, as
+#     `flake_dir`, and ../../fleet/tasks/graph/flake.yml checks that
+#     declaration against the tree. So this file just uses it. The bash copy of
+#     that rule is gone, and so is the graph check that compared the two
+#     copies, because there is only one left inside the repo's tooling.
+#   * a `TOOL_CMD` associative array and a `resolve_tool` function, to resolve
+#     each formatter once and fail early if it could not start. That is two
+#     tasks and an assertion below.
+#   * `getopts`, to turn `-c` and `-l` into behaviour. Those are
+#     ../defaults/main.yml's `cicd_format_check` and `cicd_format_list` now,
+#     typed and described in ../meta/argument_specs.yml, where
+#     `ansible-doc -t role cicd` can print them.
+#
+# No file counts anywhere here, on purpose. The pair measured once (134 files,
+# 36 .nix under the flake) went stale the moment every system, feature and role
+# became its own flake, and a stale count reads exactly like a measured one.
+# `cicd_format_list: true` prints the current list, and that is the list to
+# trust.
 
-- name: Report
+# The scope is the current git worktree, whichever one you are standing in,
+# including .claude/worktrees/*. That means tracked files plus untracked files
+# that are not ignored, so a new file is formatted before it is ever committed.
+#
+# `git ls-files` rather than a directory walk. The two differ in the ways
+# .gitignore decides, and they used to differ in one more: `nix fmt <flake>`
+# walks the flake subtree, which once included a vendored upstream checkout
+# pinned as a git submodule. It reformatted 6 of that checkout's files, which
+# left the submodule dirty and drifted from upstream for no reason. A submodule
+# is one gitlink entry to `git ls-files`, not its contents. That submodule is
+# gone, so that particular difference is gone with it.
+#
+# -z, so a filename holding a newline survives. The split below is on NUL for
+# the same reason.
+# No task here carries a tag. ../../../cicd.yml reaches this role through an
+# `apply:` block, which is where they come from, and
+# ../../fleet/tasks/graph/operations.yml refuses an include without one.
+
+- name: Every file in this worktree that git knows about
+  ansible.builtin.command:
+    cmd: git ls-files -z --cached --others --exclude-standard
+    chdir: "{{ repo_dir }}"
+  register: cicd_candidates
+  changed_when: false
+  check_mode: false
+
+# Absolute paths from here on. `git ls-files` prints them relative to the work
+# tree, and the `is file` test below resolves against the controller's cwd,
+# which is not the same place. The reports at the end put them back.
+#
+# `is file` is not decoration: `--cached` still lists a file that was deleted
+# from the working tree.
+- name: Name the ones that are really there
+  ansible.builtin.set_fact:
+    # The quoting here is load-bearing, and it was measured. This has to be a
+    # DOUBLE-QUOTED yaml scalar, because `\x00` is decoded by YAML, not by
+    # Jinja. Written as a `>-` folded block, the backslash stays literal, Jinja
+    # splits on the four characters `\x00`, finds none, and hands on the whole
+    # listing as ONE path. Measured: 91 entries quoted this way, 1 folded. The
+    # next step then found no such file and the operation reported "all 0 Nix
+    # and 0 shell files are formatted" -- green, and about nothing.
+    cicd_files: "{{ cicd_candidates.stdout.split('\x00') | select | map('regex_replace', '^', repo_dir ~ '/') | select('file') | list | sort(case_sensitive=true) }}"
+
+# A shell script with no extension, found by its shebang. One `awk` rather than
+# a slurp of every remaining file: FNR==1 reads the first line and moves to the
+# next file, so this touches one line each and never loads a flake.lock into a
+# variable. A file with no trailing newline still has a first line.
+- name: Shell scripts that do not say so in their names
+  ansible.builtin.command:
+    argv: >-
+      {{ ['awk', 'FNR == 1 { if ($0 ~ /^#!.*[ \/](bash|sh)$/) print FILENAME; nextfile }']
+         + (cicd_files | reject('search', '\.(nix|sh)$') | list) }}
+  register: cicd_shebangs
+  changed_when: false
+  check_mode: false
+
+- name: The two lists this operation acts on
+  ansible.builtin.set_fact:
+    cicd_nix_files: >-
+      {{ cicd_files | select('search', '\.nix$') | list }}
+    cicd_sh_files: >-
+      {{ (cicd_files | select('search', '\.sh$') | list) + cicd_shebangs.stdout_lines
+         | sort(case_sensitive=true) | list }}
+
+# `| bool` on every one of these, and it is not decoration. `-e
+# cicd_format_check=false` on the command line passes the STRING "false",
+# which is truthy, so without it the one form that writes quietly became the
+# form that checks -- and reported success. Measured: `--tags format -e
+# cicd_format_check=false` printed "all 29 Nix and 2 shell files are formatted"
+# and wrote nothing. The bare `when: cicd_format_list` was louder about the
+# same cause, because ansible-core refuses a conditional whose result is a
+# string:
+#
+#   Conditional result (True) was derived from value of type 'str'
+#
+# The argument spec in ../meta/argument_specs.yml declares both as `type: bool`
+# and cannot help here: an extra var outranks anything the validator sets.
+- name: The files this would touch
   ansible.builtin.debug:
-    # Both streams. Banners go to stderr and the real output goes to stdout,
-    # so stdout_lines on its own reported `[]` for a run that had in fact
-    # printed its result.
-    msg: "{{ cicd_format.stdout_lines + cicd_format.stderr_lines }}"
-  tags: [format]
+    msg: "{{ (cicd_nix_files + cicd_sh_files) | map('relpath', repo_dir) | list }}"
+  when: cicd_format_list | bool
+
+# ── the formatters, resolved once ──────────────────────────────────────────
+# Each tool is resolved to one path before anything is asked about the tree,
+# and failing to resolve stops us here instead of later. `alejandra --check`
+# exits non-zero to mean "these files need formatting", and so does a tool that
+# could not run at all. An earlier version ran the tool inside the check and
+# read any non-zero exit as unformatted files, so outside the dev shell it
+# printed a nix error, then "unformatted files listed above", and exited 1. A
+# formatter that cannot start says nothing at all about the tree.
+- name: Is the formatter already on PATH?
+  ansible.builtin.shell:
+    cmd: command -v {{ item | quote }} || true
+  register: cicd_tool_path
+  loop: [alejandra, shfmt]
+  changed_when: false
+  check_mode: false
+
+# --inputs-from pins the tool to the fleet's own nixpkgs, so formatting comes
+# out the same every time instead of depending on the caller's channel.
+# `flake_dir` comes from the inventory, where the flake's location is declared
+# once and checked once. files/lib/flake.sh existed to work that out in bash,
+# because a script cannot read the inventory.
+- name: Otherwise build it from the fleet's own nixpkgs
+  ansible.builtin.command:
+    argv:
+      - nix
+      - --extra-experimental-features
+      - nix-command flakes
+      - build
+      - --no-link
+      - --print-out-paths
+      - --inputs-from
+      - "{{ flake_dir }}"
+      - "nixpkgs#{{ item.item }}"
+  register: cicd_tool_build
+  loop: "{{ cicd_tool_path.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+  when: item.stdout | length == 0
+  changed_when: false
+  check_mode: false
+
+- name: Name each formatter
+  ansible.builtin.set_fact:
+    cicd_tools: >-
+      {%- set out = {} -%}
+      {%- for r in cicd_tool_path.results -%}
+      {%- if r.stdout | length > 0 -%}
+      {%- set _ = out.update({r.item: r.stdout | trim}) -%}
+      {%- else -%}
+      {%- for b in cicd_tool_build.results -%}
+      {%- if b.item.item == r.item and not (b.skipped | default(false)) -%}
+      {%- set _ = out.update({r.item: (b.stdout | trim) ~ '/bin/' ~ r.item}) -%}
+      {%- endif -%}
+      {%- endfor -%}
+      {%- endif -%}
+      {%- endfor -%}
+      {{ out }}
+
+- name: Every formatter this run needs can start
+  ansible.builtin.assert:
+    that: "cicd_tools[item.0] | default('') is file"
+    fail_msg: >-
+      {{ item.0 }} is neither on PATH nor buildable from the fleet's nixpkgs,
+      so nothing can say whether the {{ item.1 | length }} {{ item.0 }} file(s)
+      are formatted. Run this from the dev shell, or make `nix` reachable.
+    quiet: true
+  loop:
+    - [alejandra, "{{ cicd_nix_files }}"]
+    - [shfmt, "{{ cicd_sh_files }}"]
+  loop_control:
+    label: "{{ item.0 }}"
+  when: item.1 | length > 0
+
+# ── check, or write ────────────────────────────────────────────────────────
+# shfmt uses tabs by default, and -i 2 matches this tree. -ci indents case
+# bodies, and -bn keeps binary operators at the end of a line. No -kp, on
+# purpose: it keeps column padding even when it splits a one-line function, so
+# each statement slides further right into nonsense.
+#
+# `alejandra --check` and `shfmt -l` both report without writing anything.
+# alejandra names the files that need work, but it also prints a banner when it
+# has nothing to say, so its output is kept only on failure. Its -q would hide
+# the message AND zero the exit status, so it cannot be used here.
+#
+# shfmt -l exits non-zero as soon as it has something to report, and it also
+# prints the names, so both halves of the verdict are in one result.
+# ONE condition per branch, on a block, instead of the same compound test
+# copied onto six tasks. Each branch had
+# `cicd_format_check | bool and not cicd_format_list | bool` written out in
+# full, three times, and the two halves of it mean different things: one picks
+# check-or-write, the other says "neither, just list". Six copies of a test
+# whose halves disagree is how a branch ends up half-wired.
+#
+# Ansible evaluates a block's `when` for every task in it, and a block's tags
+# reach every task in it, so the behaviour is unchanged. What is left on each
+# task is the only part that is its own: whether it has any files to act on.
+- name: Check, and write nothing
+  when: cicd_format_check | bool and not cicd_format_list | bool
+  block:
+    - name: Check the Nix files
+      ansible.builtin.command:
+        argv: "{{ [cicd_tools.alejandra, '--check'] + cicd_nix_files }}"
+      register: cicd_nix_check
+      changed_when: false
+      check_mode: false
+      failed_when: false
+      when: cicd_nix_files | length > 0
+
+    - name: Check the shell files
+      ansible.builtin.command:
+        argv: "{{ [cicd_tools.shfmt, '-i', '2', '-ci', '-bn', '-l'] + cicd_sh_files }}"
+      register: cicd_sh_check
+      changed_when: false
+      check_mode: false
+      failed_when: false
+      when: cicd_sh_files | length > 0
+
+    - name: Every Nix and shell file is formatted
+      ansible.builtin.assert:
+        that:
+          - (cicd_nix_check.rc | default(0)) == 0
+          - (cicd_sh_check.rc | default(0)) == 0
+          - (cicd_sh_check.stdout | default('') | trim) | length == 0
+        fail_msg: >-
+          unformatted files; run this operation with `cicd_format_check: false`
+          to fix them:
+          {{ ((cicd_nix_check.stdout_lines | default([])) + (cicd_nix_check.stderr_lines | default([]))
+              + (cicd_sh_check.stdout_lines | default([]))) | join('; ') }}
+        success_msg: >-
+          all {{ cicd_nix_files | length }} Nix and {{ cicd_sh_files | length }}
+          shell files are formatted
+
+- name: Format in place
+  when: not cicd_format_check | bool and not cicd_format_list | bool
+  block:
+    # -q drops alejandra's per-file chatter. The summary below covers it.
+    - name: Format the Nix files
+      ansible.builtin.command:
+        argv: "{{ [cicd_tools.alejandra, '-q'] + cicd_nix_files }}"
+      changed_when: true
+      when: cicd_nix_files | length > 0
+
+    - name: Format the shell files
+      ansible.builtin.command:
+        argv: "{{ [cicd_tools.shfmt, '-i', '2', '-ci', '-bn', '-w'] + cicd_sh_files }}"
+      changed_when: true
+      when: cicd_sh_files | length > 0
+
+    - name: Report
+      ansible.builtin.debug:
+        msg: >-
+          formatted {{ cicd_nix_files | length }} Nix and
+          {{ cicd_sh_files | length }} shell files in {{ repo_dir }}
+
+# An untracked, un-ignored .nix file is LIVE and in nobody's history.
+#
+# It was formatted: the listing above is `git ls-files --cached --others`, and
+# `--others` is exactly these files. And Nix reads it, because the flakeref is
+# `path:`, which copies the flake's directory as it sits. What it is not is
+# committed. A file in that state is real on this machine and absent
+# everywhere else, which is worth one line at the end of a format run.
+#
+# There are none today. ../../fleet/files/flake.nix was the one file in that
+# state, and this operation had to name it by hand because `git ls-files`
+# could not see it. It is tracked now, so the listing finds it like everything
+# else -- and naming it as well put it in the list TWICE.
+#
+# Two earlier versions of this note were wrong, in opposite directions, and
+# both are worth recording. The first said such a file was "invisible to the
+# flake until staged" -- true while the flakeref was a git form, false the
+# moment it became `path:`. The second said this operation "did not format
+# them", which forgot `--others`: measured, adding features/sunshine/ took the
+# count from 29 Nix files to 31 while this note claimed neither was touched.
+
+- name: Nix files that are not committed
+  ansible.builtin.command:
+    cmd: git ls-files --others --exclude-standard -- *.nix
+    chdir: "{{ repo_dir }}"
+  register: cicd_untracked_nix
+  changed_when: false
+  check_mode: false
+
+- name: Say which ones
+  ansible.builtin.debug:
+    msg: >-
+      note: these .nix files were formatted and are read by Nix, but are not
+      committed: {{ cicd_untracked_nix.stdout_lines | join(', ') }}
+  when: cicd_untracked_nix.stdout_lines | length > 0

@@ -13,11 +13,33 @@
 # changes nothing is the default. The values live here, where Ansible reads
 # them.
 #
-# Both are the form that changes nothing, for the reason the spec gives.
+# Every one of these is the form that changes nothing. These used to be two
+# lists of shell flags, `cicd_format_args: ["-c"]` and
+# `cicd_deploy_args: ["-n"]`, handed to two bash scripts that parsed them with
+# `getopts`. The scripts are task files now (../tasks/format.yml,
+# ../tasks/deploy.yml), so each flag is a typed, described variable instead of
+# a string a second parser has to agree about.
 ---
-# `-c` checks and writes nothing. `[]` formats in place.
-cicd_format_args: ["-c"]
-# `-n` is the dry run: gate, build, diff and health, with no switch. `["-y"]`
-# is the only form that switches with nobody watching, because a bare deploy.sh
-# asks first.
-cicd_deploy_args: ["-n"]
+# Check the formatting and write nothing. That is the form a CI run wants,
+# because it fails on unformatted input instead of quietly leaving a dirty work
+# tree. `false` formats in place.
+cicd_format_check: true
+# Print the files this operation would touch, and stop. `format.sh -l` was this.
+cicd_format_list: false
+
+# The dry run: gate, build, diff and health, with no switch. `false` is the
+# only form that switches this machine.
+cicd_deploy_check: true
+# Print the dry-activate diff and ask before activating. A prompt protects a
+# person at a terminal and protects a playbook not at all, so the pair matters:
+# `cicd_deploy_check: false` with `cicd_deploy_confirm: false` is the form that
+# switches with nobody watching, and it has to be asked for by name.
+cicd_deploy_confirm: true
+# The inventory host this machine is, which is also its
+# nixosConfigurations.<name>. The fleet CLI narrows the run to it.
+cicd_deploy_host: nixos
+
+# Include the fleet gate in the status table. It is the slow half and the
+# informative half, so it defaults on: a status command that quietly skipped
+# most of what it reports on would be worse than a slow one.
+cicd_status_gate: true

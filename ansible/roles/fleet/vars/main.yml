@@ -1,0 +1,123 @@
+# The composer's constants, in exactly one place.
+#
+# This is role `vars/`, not `defaults/`, on purpose. Nothing outside this role
+# may override any of it. A schema an operator could loosen from the command
+# line is not a closed schema, and a default an operator could change is a
+# second place that default lives. ../defaults/main.yml holds the things an
+# operator IS meant to set.
+#
+# All of this used to be module-level constants in bin/compile_manifest.py.
+# The compiler is ../templates/composed.nix.j2 plus ../tasks/compose/ now, so
+# its constants are role vars.
+---
+# Where the fleet's own files are. There is ONE declaration of the flake's
+# location, `flake_subdir` in ../../../inventory/hosts.yml, and the graph
+# checks compare it against the tracked flake.nix whose directory holds all the
+# others. This role's directory is that flake's parent, so it is derived here
+# rather than written down a second time.
+fleet_role_subdir: "{{ flake_subdir | dirname }}"
+
+# The four files the composer reads, named the way a reader of the repo would
+# type them. These strings also reach the generated composer: a capability's
+# `_file` is this path, so a reader of an evaluation error lands on the file
+# that authored the grant.
+fleet_compose_capabilities_file: "{{ fleet_role_subdir }}/meta/capabilities.yml"
+fleet_compose_units_file: "{{ fleet_role_subdir }}/meta/units.yml"
+fleet_compose_group_vars_file: ansible/inventory/group_vars/all.yml
+fleet_compose_host_vars_dir: ansible/inventory/host_vars
+fleet_compose_composed_file: "{{ flake_subdir }}/composed.nix"
+
+# The three kinds of unit, and what each looks like on disk. This is where a
+# kind's layout is declared, so the checks ask here instead of saying it again.
+#
+#   dir   features/<name>/, holding that unit's flake.nix and its home.nix
+#   file  systems/<name>.nix, roles/<name>.nix: one plain Nix file
+#
+# Only a feature is still a flake, and the reason is its `module`: a path to
+# Nix inside the unit, which has to be inside a flake for a flake to reach it.
+# A system and a role never declared an input of their own, since the root
+# flake pins everything, so each was a plain expression in a flake costume. A
+# single file cannot be a flake input at all: a `path:` input has to be a
+# directory with a real flake.nix in it.
+fleet_unit_layouts:
+  features: dir
+  systems: file
+  roles: file
+
+# Each section's CLOSED schema, and its defaults, in ONE table. An unknown key
+# is an error that lists the known ones. A compiler that throws away keys it
+# does not know loses a capability request without a word, which is the exact
+# bug this design exists to make impossible.
+#
+# A KEY WITH A `default:` IS OPTIONAL. A key without one is required. That is
+# the whole rule, and it is why there is no `required:` flag here any more.
+#
+# This used to be two tables, `fleet_schemas` and `fleet_defaults`, keyed
+# identically: 14 keys written twice, with `required: false` in one and the
+# value in the other, and nothing checking that they agreed. MEASURED before
+# merging them, they were exactly complementary -- every optional key had a
+# default, no required key had one, and there were no strays -- which was a
+# coincidence held up by hand. It is a property of the table now.
+#
+# The YAML writes only what was chosen, so LEAVE A KEY OUT rather than writing
+# an empty list. An empty list in the data could not be told apart from one
+# somebody meant. `hardware: null` and `disk: null` are how "absent" is written
+# where absence is the default.
+#
+# `strlist` means a list of strings, which is two checks rather than one type.
+# The types are checked at all because YAML 1.1 reads `on`, `yes` and `off` as
+# booleans and `"true"` as a string, and nothing later can tell the difference.
+fleet_schemas:
+  capability:
+    tier: {type: integer}
+    description: {type: string}
+    # A Nix snippet: a function of {requesters, accounts, ...} that returns the
+    # config a grant turns into. ../templates/composed.nix.j2 pastes it word
+    # for word and never parses it, so a syntax error in it is a Nix error
+    # rather than a templating one.
+    config: {type: string}
+  feature:
+    units: {type: strlist, default: []}
+    requires: {type: strlist, default: []}
+    extraHomeModules: {type: strlist, default: []}
+  system:
+    extraModules: {type: strlist, default: []}
+  role:
+    kernel: {type: string}
+    systems: {type: strlist}
+    backgroundUnits: {type: strlist, default: []}
+  policy:
+    timeZone: {type: string}
+  host:
+    role: {type: string}
+    system: {type: string, default: x86_64-linux}
+    stateVersion: {type: string}
+    zram: {type: boolean, default: false}
+    hardware: {type: string, default: null}
+    # `disk` is a disko layout. It is a nested mapping the composer passes
+    # along without understanding it. Its schema belongs to disko, and disko
+    # checks it where it is used.
+    disk: {type: mapping, default: null}
+    accounts: {type: mapping, default: {}}
+  account:
+    module: {type: string}
+    features: {type: strlist, default: []}
+    requires: {type: strlist, default: []}
+
+# A RESERVED system name. It is attached to a host that declares a `disk`
+# layout, and no role ever lists it, because a rebuild of a machine that is
+# already installed must not evaluate disko at all.
+fleet_disk_system: disk
+
+# The two keys the composer reads out of Ansible's own files, and the one place
+# each may be written. Writing either in the wrong file was measured SILENT:
+# `fleet_policy:` in host_vars/nixos.yml compiled clean with the policy
+# unchanged, and `fleet_host:` in group_vars/all.yml did the same. The data
+# just vanished.
+fleet_data_keys: [fleet_policy, fleet_host]
+
+# Capabilities that name one person and so cannot be shared.
+fleet_single_requester:
+  autologin: >-
+    it names one user in a generated SDDM drop-in and cannot be shared; two
+    requesters would silently mean whichever sorts first

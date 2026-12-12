@@ -1,0 +1,88 @@
+# Where the fleet's root flake is, found rather than hard-coded, and (12) the
+# inventory's own declaration of it.
+#
+# The flake does not sit at the repo root. It lives in
+# ansible/roles/fleet/files/, inside the role that deploys it. We find the path
+# here instead of trusting a constant: after the flake moved, the path was
+# written out in six files, and a stale copy does not fail. It evaluates a
+# different tree, or no tree, and says nothing.
+#
+# THE LOCK IS THE MARKER, not flake.nix. Ten tracked flake.nix files exist:
+# this flake and the nine features. A feature declares no inputs, so none of
+# them has a lock of its own. So exactly one tracked flake.lock exists, and its
+# directory is the flake root.
+#
+# That replaced a NESTING rule: of the tracked flake.nix files, the fleet's was
+# the one whose directory held all the others. The count kept moving while this
+# repo was built -- fourteen when systems and roles were flakes too, eight
+# after they collapsed, seven while the root flake was generated and out of
+# git, ten now -- and the rule survived every move except the one that took the
+# root flake out of git. The lock rule outlives all of it, because it needs no
+# count and no containment test. It is one fact about what the fleet pins.
+#
+# lab/ is left out of the pathspec even though lab/ is not in this checkout,
+# because the measurements that directory recorded had flakes of their own.
+# That exclusion is what stops a returning lab/ from re-opening the "too many"
+# branch.
+#
+# This rule is written twice: here, and inline in install.sh. That script is
+# the bootstrap. It runs before Nix exists, and so before the ansible this
+# flake pins exists, so it can neither ask these checks nor read the inventory
+# that declares the answer.
+- name: Is this a git tree at all?
+  ansible.builtin.command:
+    cmd: git rev-parse --is-inside-work-tree
+    chdir: "{{ repo_dir }}"
+  register: fleet_in_git
+  changed_when: false
+  check_mode: false
+  failed_when: false
+
+# Everything below needs git, so the guard is written ONCE, on a block, instead
+# of copied onto each of the five tasks. Ansible evaluates a block's `when` for
+# every task inside it, so the behaviour is the same and there is one condition
+# to keep right. Outside a git tree there is no tracked lock to find and
+# nothing to compare the inventory against, so all five are skipped.
+- name: What git says about the flake
+  when: fleet_in_git.stdout | trim == 'true'
+  block:
+    - name: Every tracked flake.lock outside lab/
+      ansible.builtin.command:
+        cmd: git ls-files -- *flake.lock :!:lab/*
+        chdir: "{{ repo_dir }}"
+      register: fleet_tracked_locks
+      changed_when: false
+      check_mode: false
+
+    - name: Exactly one tracked flake.lock, and it marks the flake root
+      ansible.builtin.assert:
+        that: "fleet_tracked_locks.stdout_lines | length == 1"
+        fail_msg: >-
+          {{ fleet_tracked_locks.stdout_lines | length }} tracked flake.lock
+          outside lab/, so which directory is the fleet's flake root is
+          {{ 'ambiguous' if fleet_tracked_locks.stdout_lines | length > 1 else 'unknown' }}:
+          {{ fleet_tracked_locks.stdout_lines | join(', ') | default('(none tracked)', true) }}.
+          The fleet pins everything from one lock, which is why there is one. A
+          second lock means a second nixpkgs; none means the pin is not in git.
+        success_msg: >-
+          the flake root is
+          {{ fleet_tracked_locks.stdout_lines[0] | dirname }}, by its lock
+
+    # (12) the inventory's flake_subdir is the one thing that still names where
+    # the flake is, and everything Ansible evaluates is built from it. If it
+    # disagrees with the flake on disk, the gate renders into one directory and
+    # evaluates another. And `nix eval` of a path with no flake.nix reports the
+    # whole repo as "not part of a flake", which reads like a broken checkout
+    # when the cause is one stale string.
+    - name: The inventory says where the flake is, and it is right
+      ansible.builtin.assert:
+        that:
+          - flake_subdir | default('', true) | length > 0
+          - flake_subdir | regex_replace('/$', '') == fleet_tracked_locks.stdout_lines[0] | dirname
+        fail_msg: >-
+          ansible/inventory/hosts.yml: flake_subdir is
+          '{{ flake_subdir | default('(unset)', true) }}' but the one tracked
+          flake.lock is in
+          '{{ fleet_tracked_locks.stdout_lines[0] | dirname }}', so that is
+          where the flake Nix composes lives
+        success_msg: "the inventory and the tree agree on {{ flake_subdir }}"

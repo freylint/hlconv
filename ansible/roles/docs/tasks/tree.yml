@@ -5,8 +5,7 @@
 # script, in a files/ directory it no longer has. It went because one pipe is
 # too little logic to justify a file, a shebang and a second argument parser
 # standing between the operator and the two commands that actually run.
-# ../meta/nix.yml records where that leaves this role next to ../../cicd, which
-# keeps its scripts.
+# ../../cicd followed, so no role has a files/ of shell any more.
 #
 # The listing comes from tracked content, not from walking directories. The
 # reason used to be a ratio: this repo had 81 tracked entries, while
@@ -28,6 +27,10 @@
 # the playbook from inside the dev shell. ../../fleet/files/flake.nix pins the
 # binary in `devTools`, and no host in this fleet installs it any other way.
 # ../../../../AGENTS.md states the rule for agents.
+# No task here carries a tag. ../../../docs.yml reaches this role through an
+# `apply:` block, which is where they come from, and
+# ../../fleet/tasks/graph/operations.yml refuses an include without one.
+
 - name: Render the workspace as a file tree
   ansible.builtin.command:
     # Use argv, because `cmd` takes a string and turns a whole list into one.
@@ -48,9 +51,20 @@
   register: docs_tree
   # Flatly false, not a test on the arguments. No form of this operation
   # writes anything, so no argument could make it a change.
-  # ../../cicd/tasks/format.yml has to test for `-c`. This does not.
+  # ../../cicd/tasks/format.yml has to test `cicd_format_check`. This does not.
   changed_when: false
-  tags: [tree]
+  # A read has nothing to dry-run, and Ansible SKIPS `command` under --check.
+  # Without this, `ansible-playbook docs.yml --check` asked for the tree and
+  # got nothing. MEASURED:
+  #
+  #   TASK [docs : Render the workspace as a file tree]   skipping
+  #   TASK [docs : Report]                               "msg": []
+  #   localhost : ok=3 changed=0 failed=0
+  #
+  # An operation that runs, says nothing and exits 0 is the failure this whole
+  # repo is arranged against. ../../fleet/tasks/check.yml carries the same
+  # override on every read in the gate, and records the same reasoning.
+  check_mode: false
 
 - name: Report
   ansible.builtin.debug:
@@ -58,4 +72,3 @@
     # stderr, and stdout_lines on its own reported `[]` for a run that had in
     # fact printed its result.
     msg: "{{ docs_tree.stdout_lines + docs_tree.stderr_lines }}"
-  tags: [tree]

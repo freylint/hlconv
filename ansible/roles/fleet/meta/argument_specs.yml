@@ -1,13 +1,11 @@
 # One entry point per operation, with every option typed and described.
 #
-# Every option has to have a `description`. Without one,
-# `ansible-doc -t role fleet` refuses the ENTIRE FILE:
-#
-#   All (sub-)options and return values must have a 'description' field
-#
-# So the short form `flake_ref: {type: str, required: true}` still works at run
-# time, while QUIETLY destroying the findability this file exists for.
-# check_graph.py fails if any option here has no description.
+# Every option has to have a `description`, or `ansible-doc -t role fleet`
+# refuses the whole file and the operations stop being findable at the one
+# place they are meant to be. The short form
+# `flake_ref: {type: str, required: true}` still works at run time, which is
+# what makes it quiet. The error it produces, and the check that fails on a
+# missing description, are in ../tasks/graph/operations.yml.
 #
 # Required arguments stay per operation only because ../../../playbook.yml
 # reaches every entry point through `include_role` with an `apply:` block. A
@@ -27,54 +25,40 @@ argument_specs:
         type: str
         required: true
         description: >-
-          The flakeref every evaluation goes through. It is the flake's path
-          with no scheme and no query, so Nix walks up to the git root and
-          works out `dir=` itself, and the source is the whole tracked tree. It
-          used to carry ?submodules=1, for a submodule under pkg/ that is
-          gone.
+          The flakeref every evaluation goes through. It is `path:` plus the
+          flake's directory, which makes Nix read that directory as it sits on
+          disk. That is a choice now, not a requirement: every file the flake
+          reads is tracked again, so the git forms work too and give the same
+          derivation. `path:` is kept because it does not care what is staged
+          and does not warn about a dirty tree. ../files/README.md has the
+          measured table. It once carried ?submodules=1, for a submodule under
+          pkg/ that is gone.
       repo_dir:
         type: str
         required: true
         description: >-
           The git work tree, which is NOT the flake. The flake lives below it.
-          The graph checker needs this one, because it checks the Ansible side
-          and the Nix side against each other. `git add` needs it too, because
-          the paths it stages span both.
+          The graph checks need this one, because they check the Ansible side
+          and the Nix side against each other, and the files they read span
+          both.
       flake_subdir:
         type: str
         required: true
         description: >-
           Where the flake sits inside the work tree, relative to repo_dir. This
-          is the one place it is declared, and check_graph.py fails if it
-          disagrees with the tracked flake.nix whose directory HOLDS all the
-          others. The rule is nesting, not being the only one: EIGHT are
-          tracked outside lab/, this one plus the seven features, and each
-          feature is its own flake nested under it.
+          is the one place it is declared, and the graph checks fail if it
+          disagrees with the directory of the one tracked flake.lock. The LOCK
+          is the marker, because ten flake.nix files are tracked and only one
+          flake.lock is. The nine features declare no inputs, so none of them
+          has a lock of its own. The fleet pins everything from one lock, which
+          is why there is exactly one.
       flake_dir:
         type: str
         required: true
         description: >-
           The flake's own directory, which is repo_dir plus flake_subdir. This
-          is where the rendered flake.nix is written. The evaluations go
+          is where the rendered composed.nix is written. The evaluations go
           through flake_ref, which is this same path.
-      fleet_units:
-        type: list
-        elements: dict
-        required: true
-        description: >-
-          The per-unit flake inputs the root flake.nix is rendered with, written
-          out as `input` and `path` pairs. templates/flake.nix.j2 turns them
-          into flake.nix's input list. There is one per FEATURE, seven in all.
-          Systems and roles are not inputs any more, because each is a plain
-          .nix file the generated composed.nix imports by path. Nix cannot glob
-          flake inputs, so this is the one place a feature is named as an
-          input, and NOTHING cross-checks the list now. compile_manifest.py
-          checks meta/units.yml against what is on disk and never reads this
-          list, so keeping the two in step is a hand job, and a unit named here
-          with no directory is a plain Nix evaluation error. Keep it COMPLETE
-          and fleet-wide: cutting it down per host would rewrite the one
-          tracked flake.lock on every deploy. Measured.
-
   secrets:
     short_description: Place the initial password hash on a host, as a file
     options:
@@ -126,9 +110,9 @@ argument_specs:
           Print the dry-activate diff and ask before activating. It is off for
           a fleet run on purpose. serial: 1 plus the health gate is what makes
           an unattended deploy safe, and one prompt per host is how a
-          confirmation stops being read. roles/cicd/files/deploy.sh sets it,
-          because one machine with somebody sitting at it is the case where the
-          diff actually gets read.
+          confirmation stops being read. The cicd role's `deploy` operation
+          sets it, because one machine with somebody sitting at it is the case
+          where the diff actually gets read.
 
   health:
     short_description: Post-switch gate -- systemd on one host

@@ -9,11 +9,10 @@
 # reason:
 #
 #  1. Use `include_role` with an `apply:` block. Never a bare dynamic include,
-#     and never `import_role`. A bare include does not pass its tags to the
-#     tasks it includes, so `--tags format` ran the include and skipped its
-#     body. We asked for one operation, NOTHING ran, there was no message, and
-#     it exited 0. `import_role` fixes that and breaks something else. Ansible
-#     then checks every imported entry point's arguments on every run.
+#     which runs nothing and exits 0, and never `import_role`, which makes one
+#     operation's required argument required fleet-wide. Both failures, both
+#     measurements, and the check that refuses an include without an `apply:`
+#     block are in roles/fleet/tasks/graph/operations.yml.
 #
 #  2. One operation per play, each with its own tag, so neither can run as a
 #     side effect of asking for the other.
@@ -25,14 +24,20 @@
 #
 #   ansible-playbook cicd.yml                       format --check, writes nothing
 #   ansible-playbook cicd.yml --tags format \
-#     -e '{"cicd_format_args": []}'                 format in place
+#     -e cicd_format_check=false                    format in place
+#   ansible-playbook cicd.yml --tags status         what the checks say
+#   ansible-playbook cicd.yml --tags status \
+#     -e cicd_status_gate=false                     formatting only, fast
 #   ansible-playbook cicd.yml --tags deploy         gate, build, diff, health; no switch
 #   ansible-playbook cicd.yml --tags deploy \
-#     -e '{"cicd_deploy_args": ["-y"]}'             actually switch THIS machine
+#     -e cicd_deploy_check=false                    actually switch THIS machine
 #
-# The scripts stay runnable on their own. roles/cicd/files/format.sh -c is the
-# same program this reaches. So a checkout with no Ansible on PATH can still
-# format and deploy.
+# Both operations used to be bash scripts under roles/cicd/files/, which these
+# task files ran, and a checkout with no Ansible could run them directly. That
+# second entry point is gone, and what it bought was smaller than it looked:
+# the scripts needed Nix anyway, and `nix run <flake>#fleet` brings its own
+# ansible. See roles/cicd/tasks/format.yml for what the 238 lines of bash
+# turned out to be.
 ---
 - name: Check formatting across the work tree
   hosts: control
@@ -45,6 +50,26 @@
         tasks_from: format
         apply:
           tags: [format]
+
+# `status` is read-only, and it is still tagged `never`. That is the opposite
+# call from roles/docs, where `never` on a read-only operation is itself a
+# check failure (roles/fleet/tasks/graph/plays-docs.yml), so the difference is
+# worth stating. This operation is a SUMMARY of the other checks: in the
+# default run it would run the formatting check a second time, as a
+# subprocess of the run that is already doing it. `never` here keeps a
+# duplicate out of the default run rather than hiding a command, and
+# `ansible-doc -t role cicd` still finds it.
+- name: Report what the repo's own checks say
+  hosts: control
+  gather_facts: false
+  tags: [never, status]
+  tasks:
+    - name: Status
+      ansible.builtin.include_role:
+        name: cicd
+        tasks_from: status
+        apply:
+          tags: [status]
 
 # This one is not in the default run, because it switches a live machine. The
 # role's default arguments are the ones that change nothing, so the two guards

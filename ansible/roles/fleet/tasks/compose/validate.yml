@@ -1,0 +1,116 @@
+# The fleet's hand-written data against the closed schemas in
+# ../../vars/main.yml.
+#
+# These checks are about SHAPE. They do not judge the fleet's taste: a feature
+# no host turns on, a capability nobody needs, and a system no role lists are
+# all fine here. They exist because three shape errors were measured to be
+# silent, and the third is why every section's key set is closed.
+#
+# This fails on the FIRST bad record and names it, where the python compiler
+# this replaced collected every error and printed the list. One named error
+# that stops the gate is the property that matters; the list was a convenience.
+
+# A section's NAME has to be a string. `on:` as a feature name is the boolean
+# True after YAML 1.1 reads it, and a name that is not a string would reach Nix
+# as an attribute nobody can type.
+- name: Every name in the fleet's data is a string
+  ansible.builtin.assert:
+    that: "item.1 | select('string') | list | length == item.1 | length"
+    fail_msg: >-
+      {{ item.0 }}: {{ item.1 | reject('string') | map('to_json') | join(', ') }}
+      is not a string. YAML 1.1 reads `on`, `yes` and `off` as booleans, so a
+      name written without quotes can arrive as one.
+  loop: >-
+    {%- set out = [[fleet_compose_capabilities_file ~ ': capabilities',
+                    fleet_raw_capabilities.keys() | list]] -%}
+    {%- for kind in fleet_unit_layouts.keys() | sort(case_sensitive=true) -%}
+    {%- set _ = out.append([fleet_compose_units_file ~ ': ' ~ kind,
+                            fleet_raw_units[kind].keys() | list]) -%}
+    {%- endfor -%}
+    {{ out }}
+  loop_control:
+    label: "{{ item.0 }}"
+
+- name: Each capability's shape
+  ansible.builtin.include_tasks: compose/shape.yml
+  loop: "{{ fleet_raw_capabilities | dict2items }}"
+  loop_control:
+    # Not the default `item`. ./shape.yml loops over the record's fields, and
+    # the `vars:` below are resolved inside that file, so an `item` here would
+    # be rebound by the inner loop and every message would name the wrong key.
+    loop_var: rec
+    label: "{{ rec.key }}"
+  vars:
+    shape_label: "{{ fleet_compose_capabilities_file }}"
+    shape_path: "capabilities.{{ rec.key }}"
+    shape_record: "{{ rec.value | default({}, true) }}"
+    shape_schema: "{{ fleet_schemas.capability }}"
+
+# Every unit of every kind, in one loop. This was three blocks that differed
+# only in the section name and the schema key, which made the kind names three
+# more places that had to agree. They are declared once, in
+# ../../vars/main.yml's `fleet_unit_layouts`.
+#
+# `kind[:-1]` is the schema key: the sections are plural and the schemas are
+# singular. The python compiler this replaced did the same thing, in
+# emit_units(), as `singular = kind[:-1]`.
+- name: Each unit's shape
+  ansible.builtin.include_tasks: compose/shape.yml
+  loop: >-
+    {%- set out = [] -%}
+    {%- for kind in fleet_unit_layouts.keys() | sort(case_sensitive=true) -%}
+    {%- for n in fleet_raw_units[kind].keys() | sort(case_sensitive=true) -%}
+    {%- set _ = out.append([kind, n]) -%}
+    {%- endfor -%}
+    {%- endfor -%}
+    {{ out }}
+  loop_control:
+    loop_var: pair
+    label: "{{ pair.0 }}.{{ pair.1 }}"
+  vars:
+    shape_label: "{{ fleet_compose_units_file }}"
+    shape_path: "{{ pair.0 }}.{{ pair.1 }}"
+    shape_record: "{{ fleet_raw_units[pair.0][pair.1] | default({}, true) }}"
+    shape_schema: "{{ fleet_schemas[pair.0[:-1]] }}"
+
+- name: The fleet-wide policy's shape
+  ansible.builtin.include_tasks: compose/shape.yml
+  vars:
+    shape_label: "{{ fleet_compose_group_vars_file }}"
+    shape_path: fleet_policy
+    shape_record: "{{ fleet_raw_policy }}"
+    shape_schema: "{{ fleet_schemas.policy }}"
+
+- name: Each host's shape
+  ansible.builtin.include_tasks: compose/shape.yml
+  loop: "{{ fleet_raw_hosts | dict2items }}"
+  loop_control:
+    loop_var: rec
+    label: "{{ rec.key }}"
+  vars:
+    shape_label: "{{ fleet_compose_host_vars_dir }}/{{ rec.key }}.yml"
+    shape_path: fleet_host
+    shape_record: "{{ rec.value }}"
+    shape_schema: "{{ fleet_schemas.host }}"
+
+# A host's `accounts` is the one nested mapping in the data, so it is the one
+# place the loop above cannot reach. The pairs are flattened here rather than
+# nested, because `include_tasks` takes one loop.
+- name: Each account's shape
+  ansible.builtin.include_tasks: compose/shape.yml
+  loop: >-
+    {%- set out = [] -%}
+    {%- for h in fleet_raw_hosts.keys() | sort(case_sensitive=true) -%}
+    {%- for a in (fleet_raw_hosts[h].accounts | default({}, true)).keys() | sort(case_sensitive=true) -%}
+    {%- set _ = out.append([h, a]) -%}
+    {%- endfor -%}
+    {%- endfor -%}
+    {{ out }}
+  loop_control:
+    loop_var: pair
+    label: "{{ pair.0 }}/{{ pair.1 }}"
+  vars:
+    shape_label: "{{ fleet_compose_host_vars_dir }}/{{ pair.0 }}.yml"
+    shape_path: "fleet_host.accounts.{{ pair.1 }}"
+    shape_record: "{{ fleet_raw_hosts[pair.0].accounts[pair.1] | default({}, true) }}"
+    shape_schema: "{{ fleet_schemas.account }}"

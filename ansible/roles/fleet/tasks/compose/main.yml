@@ -1,0 +1,28 @@
+# THE COMPOSER. This is what used to be bin/compile_manifest.py, a
+# 1500-line python program that read four YAML files Ansible already reads and
+# wrote one Nix file Ansible can template.
+#
+# It is entered from ../check.yml, as part of the gate, and never on its own.
+# That is why it lives in a subdirectory rather than as ../compose.yml. The
+# role's operations ARE the task files directly under ../, and the graph checks
+# hold that set to four places at once: a task file, an entry in meta/nix.yml,
+# an argument_specs entry point, and a tasks_from: in a playbook. Composing is
+# a step of the `check` operation, not an operation.
+#
+#   ./load.yml      read the four definition files, and refuse one Ansible
+#                   would load and this composer would not
+#   ./validate.yml  the closed schemas: shape, not taste
+#   ./resolve.yml   every name that crosses a boundary, and the composition
+#                   itself
+#   ./render.yml    ../../templates/composed.nix.j2
+- name: Read the fleet's hand-written data
+  ansible.builtin.include_tasks: compose/load.yml
+
+- name: Check its shape
+  ansible.builtin.include_tasks: compose/validate.yml
+
+- name: Resolve the composition
+  ansible.builtin.include_tasks: compose/resolve.yml
+
+- name: Write the composer
+  ansible.builtin.include_tasks: compose/render.yml

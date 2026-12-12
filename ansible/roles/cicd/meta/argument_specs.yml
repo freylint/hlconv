@@ -1,20 +1,24 @@
 # One entry point per operation, with every option typed and described.
 #
-# Every option has to have a `description`. Leave one out and
-# `ansible-doc -t role cicd` refuses the ENTIRE file:
+# Every option has to have a `description`, or `ansible-doc -t role cicd`
+# refuses the whole file and the operations stop being findable at the one
+# place they are meant to be. The short form `args: {type: list}` still works
+# at run time, which is what makes it quiet. The error it produces, and the
+# check that fails on a missing description, are in
+# ../../fleet/tasks/graph/operations.yml.
 #
-#   All (sub-)options and return values must have a 'description' field
+# Both operations default to the form that changes nothing. A prompt protects a
+# person at a terminal and protects a playbook not at all, because a playbook
+# may have no terminal to answer from. So the form that changes something has
+# to be asked for by name.
 #
-# The short form `args: {type: list}` still works at run time, so it destroys
-# the findability this file exists for and says nothing about it.
-# ../../../check_graph.py also fails on any option here with no description.
-#
-# Both operations default to the form that changes nothing. The scripts default
-# the other way. Run bare, `files/deploy.sh` switches this machine after asking,
-# and `files/format.sh` rewrites files. A prompt protects a person at a terminal
-# and protects a playbook not at all, because a playbook may have no terminal to
-# answer from. So here, the form that changes something has to be asked for by
-# name.
+# These used to be two options, `cicd_format_args` and `cicd_deploy_args`:
+# lists of shell flags handed straight to files/format.sh and
+# files/deploy.sh, with "anything the script accepts is valid here, and
+# nothing checks it twice, because the script is the one parser". The scripts
+# are task files now, so the flags are real arguments: typed, defaulted, and
+# printed by `ansible-doc`. A typo in one is an error from Ansible instead of a
+# `getopts` usage message.
 ---
 argument_specs:
   main:
@@ -24,30 +28,66 @@ argument_specs:
   deploy:
     short_description: Update THIS machine, through the fleet's own gated switch
     options:
-      cicd_deploy_args:
-        type: list
-        elements: str
+      cicd_deploy_check:
+        type: bool
         required: false
-        default: ["-n"]
+        default: true
         description: >-
-          The arguments handed to files/deploy.sh. The default is `-n`, the dry
-          run: gate, build, diff and health, with no switch. Pass `["-y"]` to
-          really switch this machine with no confirmation prompt. That is the
-          only form that works with nobody watching, because a bare deploy.sh
-          asks, and a playbook has no terminal to answer from. Anything the
-          script accepts is valid here. Nothing checks it twice, because the
-          script is the one parser.
+          The dry run: gate, build, the dry-activate diff and the health gate,
+          with nothing activated. This is the default, so reaching this
+          operation is not the same as switching. Set it false to really switch
+          this machine.
+      cicd_deploy_confirm:
+        type: bool
+        required: false
+        default: true
+        description: >-
+          Print the dry-activate diff and ask before activating. It reaches the
+          fleet as `fleet_switch_confirm`. One machine with somebody sitting at
+          it is the case where the diff actually gets read, which is why this
+          defaults on here and off for a fleet run. With
+          `cicd_deploy_check: false` and this false, the switch happens with
+          nobody watching.
+      cicd_deploy_host:
+        type: str
+        required: false
+        default: nixos
+        description: >-
+          The inventory host this machine is, which is also its
+          nixosConfigurations attribute. The fleet CLI narrows the run to it,
+          so this operation cannot address the fleet by accident. To update a
+          fleet rather than this machine, use `fleet deploy`.
+
+  status:
+    short_description: What the repo's own checks say right now, in one table
+    options:
+      cicd_status_gate:
+        type: bool
+        required: false
+        default: true
+        description: >-
+          Include the fleet gate: the graph checks, the composer and one
+          `nix eval` per host. It is the slow half, tens of seconds against
+          the formatting check's couple, so `false` gives a fast
+          formatting-only answer. It runs with `--check`, so it writes
+          neither of the two files the gate normally renders.
 
   format:
     short_description: Format, or check the formatting of, every Nix and shell file
     options:
-      cicd_format_args:
-        type: list
-        elements: str
+      cicd_format_check:
+        type: bool
         required: false
-        default: ["-c"]
+        default: true
         description: >-
-          The arguments handed to files/format.sh. The default is `-c`, which
-          checks and writes nothing. That is the form a CI run wants, because it
+          Check and write nothing. That is the form a CI run wants, because it
           fails on unformatted input instead of quietly leaving a dirty work
-          tree. Pass `[]` to format in place.
+          tree. Set it false to format in place.
+      cicd_format_list:
+        type: bool
+        required: false
+        default: false
+        description: >-
+          Print the files this operation would touch, and stop. Use this
+          instead of trusting a file count written in a comment: the scope is
+          `git ls-files`, so it moves whenever the tree does.

@@ -1,0 +1,26 @@
+# (19)'s FLIPPED assertion, written as a check rather than left as a gap.
+#
+# ./plays-cicd.yml demands `never` on the play that switches this machine, and
+# ./plays-fleet.yml demands it on the play that wipes a disk. `tree` writes
+# nothing: it prints the tracked tree to stdout. So the matching assertion here
+# is the opposite one, and it is an assertion, not an oversight. `never` on a
+# read-only operation drops it out of the default run and leaves a command only
+# an operator who already knows its tag can reach, which is the exact
+# findability this role exists to give.
+#
+# An absence records nothing. Without this, the next person to add a tag cannot
+# tell a judgement from an oversight.
+- name: No play in this role is tagged `never`
+  ansible.builtin.assert:
+    that: "'never' not in item.play_tags"
+    fail_msg: >-
+      docs.yml: the play that runs the `{{ item.entry }}` operation is tagged
+      `never`, but the operation writes nothing -- it prints the tree to
+      stdout. `never` is for a cost that cannot be taken back (cicd's deploy
+      switches this machine, playbook.yml's install wipes a disk); on a
+      read-only operation it only drops it out of the default run, leaving a
+      command reachable solely by an operator who already knows its tag.
+    quiet: true
+  loop: "{{ op_entries }}"
+  loop_control:
+    label: "{{ item.entry }}"

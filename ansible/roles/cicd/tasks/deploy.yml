@@ -1,32 +1,106 @@
 # Update THIS machine, through the fleet's own switch.
 #
-# This runs ../files/deploy.sh instead of holding a second copy of it. The
-# script stays inside the fleet. It hands the work to ../../../bin/fleet, which
-# re-enters ../../../playbook.yml with the gate play, tagged `always`, in front.
-# So a deploy from here passes the same gate as `fleet switch`, and there is one
-# switch implementation instead of two.
+# This operation does not know how to deploy anything. It stages the flake's
+# tracked paths and hands the work to the fleet's `switch`, through the fleet's
+# own CLI, which re-enters ../../../playbook.yml with the gate play in front.
+# So a deploy from here passes the same gate as `fleet switch`, and there is
+# one switch implementation instead of two.
 #
-# That is why this role takes no dependency on the fleet role. An
+# That is also why this role takes no dependency on the fleet role. An
 # `include_role: fleet, tasks_from: switch` here would be a second path to a
 # switch, reached with this role's tags instead of the fleet's. That is the
-# half-wired command the graph checks reject.
+# half-wired command ../../fleet/tasks/graph/ rejects.
+#
+# This used to be files/deploy.sh, a 161-line bash program that this task file
+# ran. What it did was three commands and two flags. Everything around them was
+# bash standing in for something Ansible has: `getopts` for two booleans, a
+# `die` function for an assertion, a `log` function for `debug`. And 83 sourced
+# lines of `discover_flake_subdir`, to find a flake the inventory already
+# declares as `flake_dir`.
+#
+# ../../docs/tasks/tree.yml wrote the rule down first. A file, a shebang and a
+# second argument parser have to earn their place against the commands that
+# actually run.
+# No task here carries a tag. ../../../cicd.yml reaches this role through an
+# `apply:` block, which is where they come from, and
+# ../../fleet/tasks/graph/operations.yml refuses an include without one.
+
+- name: Is Nix on PATH?
+  ansible.builtin.shell:
+    cmd: command -v nix || true
+  register: cicd_nix_path
+  changed_when: false
+  check_mode: false
+
+- name: Nix is required for this
+  ansible.builtin.assert:
+    that: cicd_nix_path.stdout | length > 0
+    fail_msg: "Nix is required: https://nixos.org/download"
+    success_msg: "deploying through {{ cicd_nix_path.stdout | trim }}"
+
+- name: The flake is where the inventory says it is
+  ansible.builtin.assert:
+    that: "(flake_dir ~ '/flake.nix') is file"
+    fail_msg: "flake.nix not found in {{ flake_dir }}"
+    success_msg: "{{ flake_subdir }}/flake.nix is there"
+
+# What used to be here: a `git add` of the flake's tracked paths, before `nix
+# run` copied the flake into the store. A git flakeref reads only TRACKED
+# files, so a freshly written composed.nix or a new unit file was invisible
+# until it was staged, and Nix then quietly built the PREVIOUS config and
+# reported success. Every flakeref is `path:` now (see `flake_ref` in
+# ../../../inventory/hosts.yml), which reads the directory as it sits on disk.
+# There is nothing left to stage, here or in ../../fleet/tasks/check.yml.
+
+# Said BEFORE the deploy, not after. A run that sits here for twenty minutes
+# with no output looks hung, and the operator's next move is Ctrl-C.
+#
+# A deploy builds whatever the binary cache does not have. `nix build` prints
+# nothing while a derivation runs, so silence here means a compile, not a hang.
+# `nix-tree` or `nix log <drv>` says which one.
+- name: What to expect
+  ansible.builtin.debug:
+    msg: >-
+      Deploying {{ cicd_deploy_host }} through the fleet{{ ' (dry run)' if cicd_deploy_check | bool else '' }}.
+      If a package has to be compiled this can take tens of minutes; silence is
+      a build, not a hang.
+
+# `| bool` on both settings, and it is not decoration. `-e
+# cicd_deploy_check=false` on the command line passes the STRING "false", which
+# is truthy, so without it the form that switches this machine would quietly
+# stay the dry run. ../tasks/format.yml records the measurement.
+#
+# `nix run` rather than a second ansible-playbook invocation, and that is why
+# this needs nothing installed but Nix. The fleet CLI's ansible and
+# nixos-anywhere come from the flake's own pins.
+#
+# --check belongs to the playbook, not to this operation. Every read-only task
+# in the fleet role carries `check_mode: false`, so a check run still evaluates
+# the graph, builds the closure and prints the dry-activate diff. It just does
+# not activate.
 - name: Deploy this machine
   ansible.builtin.command:
-    # Use argv here, not cmd. `cmd` takes a STRING, so a whole list becomes
-    # one. Measured output:
-    #   No such file or directory: b'[/.../files/deploy.sh,'
-    # That looks like a missing script when it is really a quoting bug.
-    argv: "{{ [role_path ~ '/files/deploy.sh'] + cicd_deploy_args }}"
+    argv: >-
+      {{ ['nix', '--extra-experimental-features', 'nix-command flakes',
+          'run', flake_ref ~ '#fleet', '--',
+          'deploy', cicd_deploy_host,
+          '-e', 'fleet_switch_confirm=' ~ (cicd_deploy_confirm | bool | lower)]
+         + (['--check'] if cicd_deploy_check | bool else []) }}
     chdir: "{{ repo_dir }}"
   register: cicd_deploy
-  # `-n` is the dry run and changes nothing. Anything else may switch.
-  changed_when: "'-n' not in cicd_deploy_args"
-  tags: [deploy]
+  # `cicd_deploy_check: true` is the dry run and changes nothing. Anything else
+  # may switch.
+  changed_when: not cicd_deploy_check | bool
 
 - name: Report
   ansible.builtin.debug:
-    # Both streams. Banners go to stderr and the real output goes to stdout,
-    # so stdout_lines on its own reported `[]` for a run that had in fact
-    # printed its result.
+    # Both streams. Banners go to stderr and the real output goes to stdout, so
+    # stdout_lines on its own reported `[]` for a run that had in fact printed
+    # its result.
     msg: "{{ cicd_deploy.stdout_lines + cicd_deploy.stderr_lines }}"
-  tags: [deploy]
+
+- name: What applies only after a fresh login
+  ansible.builtin.debug:
+    msg: >-
+      niri/home-manager session settings apply after a full logout and login.
+  when: not cicd_deploy_check | bool

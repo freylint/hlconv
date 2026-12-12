@@ -1,0 +1,15 @@
+# (16)'s one assertion that is not about a shape three roles share: `deploy`
+# switches a live machine, so it gets the same rule as the fleet's `install`,
+# which wipes a disk. A cost you cannot take back must not sit in the default
+# run.
+- name: The play that switches this machine is tagged `never`
+  ansible.builtin.assert:
+    that: >-
+      op_entries | selectattr('entry', 'equalto', 'deploy')
+      | selectattr('play_tags', 'contains', 'never') | list | length > 0
+    fail_msg: >-
+      cicd.yml: the play that runs the `deploy` operation is not tagged
+      `never`, so the operation that switches this machine is in the default
+      run
+    success_msg: "switching this machine is not in the default run"
+  when: "'deploy' in op_on_disk"

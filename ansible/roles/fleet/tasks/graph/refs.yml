@@ -1,0 +1,177 @@
+# (13) a relative path in a comment that does not resolve, and (14) the same
+# thing one level out, in the markdown that explains the repo.
+#
+# This tree explains itself in prose, and the prose names files by relative
+# path. That can be checked, so it is checked. Moving the flake into the role
+# changed the depth of every outward reference at once and broke thirteen of
+# them, and no build could notice. A reference that resolves can be checked.
+# One that does not is a lie that reads like documentation.
+#
+# The property has nothing to do with what language a file is in, so it is not
+# checked per language. Four groups are in scope, and each resolves references
+# from a different place:
+#
+#   the flake's own .nix        from the file's own directory
+#   a .nix.j2 template         from where it RENDERS, which is the flake root.
+#                              `./systems/disk.nix` in composed.nix.j2 means
+#                              <flake>/systems/disk.nix, not templates/systems/
+#   the fleet's definition      from the file's own directory
+#   YAML
+#   the markdown                from the file's own directory
+#
+# Only the fleet's own files. lab/ is a frozen record of the measurements, and
+# its documents point at the architectures as they were.
+- name: Find every file whose prose is in scope
+  ansible.builtin.find:
+    paths: "{{ item.paths }}"
+    patterns: "{{ item.patterns }}"
+    recurse: "{{ item.recurse | default(false) }}"
+  loop:
+    # Every hand-written .nix under the flake, FOUND rather than listed. The
+    # glob list this replaced named `system/`, `users/` and `pkg/` one at a
+    # time, and the split into systems/, features/ and roles/ would have
+    # quietly dropped three whole trees out of coverage. That is the exact kind
+    # of failure (13) exists to catch.
+    - paths: ["{{ repo_dir }}/{{ flake_subdir }}"]
+      patterns: ["*.nix"]
+      recurse: true
+      resolve: own
+      kind: prose
+    # The composer is not hand-written in place. It is rendered from
+    # ../../templates/composed.nix.j2, which sits OUTSIDE the flake, so the
+    # glob above never sees the template itself. That template is long, and
+    # most of it is measured reasoning that names other files by relative path,
+    # so dropping it would quietly drop every one of those out of coverage.
+    - paths: ["{{ repo_dir }}/ansible/roles"]
+      patterns: ["*.nix.j2"]
+      recurse: true
+      # From where it RENDERS, not where it lives: `./systems/disk.nix` in
+      # composed.nix.j2 means <flake>/systems/disk.nix.
+      resolve: flake
+      kind: prose
+    # The fleet's own definition files, which are YAML. (13) used to read only
+    # .nix and .nix.j2, which covered all the hand-written data back when that
+    # data was Nix. The move put it in these files instead: what a capability
+    # is, what a unit adds, what a host is. They named 37 paths relatively with
+    # nothing checking any of them.
+    #
+    # Not every YAML in the repo. These are the fleet's DEFINITION files. Role
+    # tasks, meta/main.yml and ansible.cfg belong to Ansible, and they name
+    # paths through Ansible's variables, not relatively.
+    - paths:
+        - "{{ repo_dir }}/ansible/inventory/group_vars"
+        - "{{ repo_dir }}/ansible/inventory/host_vars"
+        - "{{ repo_dir }}/{{ fleet_role_subdir }}/meta"
+      patterns: ["*.yml"]
+      resolve: own
+      kind: prose
+    - paths: ["{{ repo_dir }}/ansible/inventory"]
+      patterns: ["hosts.yml"]
+      # Its own directory, like every other Ansible file. It used to resolve
+      # from the flake root as well, because its `fleet_units` entries were
+      # flakerefs that a template copied into the rendered flake's inputs.
+      # Those inputs are authored in the flake's own flake.nix now, so the
+      # second base is gone. A second base could only ever make this check
+      # WEAKER, because a reference passed if it resolved from either one.
+      resolve: own
+      kind: prose
+    # (14) the prose that explains this repo lives outside the flake, so the
+    # first group does not see it. It names files by relative path for the same
+    # reason the comments do, and a stale link reads exactly like a live one.
+    #
+    # `select('directory')`, because docs/ does not exist in every checkout and
+    # `find` warns rather than fails on a path that is not there. A warning in
+    # a gate is noise that teaches an operator to skim.
+    - paths: >-
+        {{ [repo_dir, repo_dir ~ '/docs', repo_dir ~ '/' ~ flake_subdir,
+            repo_dir ~ '/ansible/roles'] | select('directory') | list }}
+      patterns: ["*.md"]
+      recurse: false
+      resolve: own
+      kind: markdown
+  register: fleet_ref_scan
+
+# ONE loop over the groups, each reading the rule it declared for itself.
+#
+# This used to be five loops, one per group, indexed by POSITION:
+# `fleet_ref_scan.results[0]`, `[1]`, and so on, each with its bases written
+# out beside it. Reordering the `loop:` above would have silently attached the
+# wrong bases to a group -- two places that had to agree, coupled by nothing
+# but position, and no check could see it. The rule travels with the paths now.
+- name: Say where each file's references resolve from
+  ansible.builtin.set_fact:
+    fleet_ref_sources: >-
+      {%- set out = [] -%}
+      {%- for r in fleet_ref_scan.results -%}
+      {%- for path in r.files | map(attribute='path') | sort(case_sensitive=true) -%}
+      {%- set bases = [] -%}
+      {%- if 'own' in r.item.resolve -%}
+      {%- set _ = bases.append(path | dirname) -%}
+      {%- endif -%}
+      {%- if 'flake' in r.item.resolve -%}
+      {%- set _ = bases.append(repo_dir ~ '/' ~ flake_subdir) -%}
+      {%- endif -%}
+      {%- set _ = out.append({'path': path, 'bases': bases, 'kind': r.item.kind}) -%}
+      {%- endfor -%}
+      {%- endfor -%}
+      {{ out }}
+
+- name: Read every file whose prose is in scope
+  ansible.builtin.slurp:
+    src: "{{ item.path }}"
+  loop: "{{ fleet_ref_sources }}"
+  loop_control:
+    label: "{{ item.path | relpath(repo_dir) }}"
+  register: fleet_ref_contents
+
+# A reference is checked by trying to resolve it. `is exists` resolves `..` the
+# way the filesystem does, so there is no path normalisation of our own to get
+# wrong.
+#
+# A trailing period is almost always the end of a sentence, so it is stripped
+# before the test. A reference holding a `*` is a glob and is not resolved.
+- name: Every relative path in the prose resolves
+  ansible.builtin.set_fact:
+    fleet_broken_refs: >-
+      {%- set out = [] -%}
+      {%- for r in fleet_ref_contents.results -%}
+      {%- set src = r.item -%}
+      {%- set rel = src.path | relpath(repo_dir) -%}
+      {%- set allowed = fleet_prose_paths + (fleet_prose_paths_by_file[rel] | default([])) -%}
+      {%- set pattern = fleet_prose_ref_regex if src.kind == 'prose' else fleet_md_link_regex -%}
+      {%- for line in (r.content | b64decode).splitlines() -%}
+      {%- set n = loop.index -%}
+      {%- for raw in line | regex_findall(pattern) -%}
+      {%- set cand = (raw | regex_replace('#.*$', '')) if src.kind == 'markdown'
+                     else (raw | regex_replace('\.+$', '')) -%}
+      {%- set skip = raw in allowed or cand in allowed or cand | length == 0 or '*' in cand
+                     or (src.kind == 'markdown'
+                         and (raw.startswith('#') or cand.startswith('http://')
+                              or cand.startswith('https://') or cand.startswith('mailto:'))) -%}
+      {%- set found = [] -%}
+      {%- if not skip -%}
+      {%- for b in src.bases -%}
+      {%- if (b ~ '/' ~ cand) is exists -%}
+      {%- set _ = found.append(b) -%}
+      {%- endif -%}
+      {%- endfor -%}
+      {%- endif -%}
+      {%- if not skip and not found -%}
+      {%- set _ = out.append(rel ~ ':' ~ n ~ ": "
+                             ~ ('markdown link ' if src.kind == 'markdown' else '')
+                             ~ "'" ~ raw ~ "' does not resolve (from "
+                             ~ (src.bases | map('relpath', repo_dir) | join('/ or ')) ~ '/)') -%}
+      {%- endif -%}
+      {%- endfor -%}
+      {%- endfor -%}
+      {%- endfor -%}
+      {{ out }}
+
+- name: No file points at something that is not there
+  ansible.builtin.assert:
+    that: "fleet_broken_refs | length == 0"
+    fail_msg: >-
+      {{ fleet_broken_refs | length }} reference(s) do not resolve:
+      {{ fleet_broken_refs | join('; ') }}
+    success_msg: >-
+      every relative path in {{ fleet_ref_sources | length }} file(s) resolves

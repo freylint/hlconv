@@ -1,0 +1,248 @@
+# One role's operations, agreeing in all four places at once:
+#
+#   a task file under roles/<role>/tasks/
+#   an entry in roles/<role>/meta/nix.yml's `operations`
+#   an entry point in roles/<role>/meta/argument_specs.yml
+#   a `tasks_from:` in the role's own playbook
+#
+# Three out of four is a half-wired command. Every one of these was measured
+# silent while the ten endpoint designs were scored: the command ran, exited 0,
+# and did nothing. None of that is special to the fleet. It is special to "an
+# operation picked by tag, through a dynamic include", so all three roles get
+# the same four-way agreement.
+#
+# Included once per role by ./main.yml, with:
+#   op_role                   the role. The playbook that is supposed to reach
+#                             it is looked up from that, not passed in: the
+#                             call sites used to name the role TWICE, once as
+#                             `op_role` and once as the key into
+#                             `fleet_endpoint_playbooks`, and a copy-paste
+#                             that left the two disagreeing would have checked
+#                             one role's operations against another role's
+#                             playbook and said nothing.
+#   op_import_forbidden       `import_role` is always wrong here. The fleet
+#                             sets this false: there, the rule fires only for
+#                             an entry point that has a REQUIRED argument,
+#                             because that is the failure (one operation's
+#                             required argument becomes required fleet-wide).
+#   op_never_escape           a `never` tag on the task may be missing from the
+#                             `apply:` block. True where an operation is meant
+#                             to be out of the default run; false for `docs`,
+#                             where `never` is itself the bug.
+#
+# This file is also where the three PLAYBOOKS point. Each of them states the
+# rule in a sentence and sends the reader here for the rest. They used to carry
+# the whole argument, hand-tuned per playbook, and the three copies had already
+# drifted -- docs.yml cited `--tags format`, which is cicd's tag. Making the
+# three identical fixed the drift and left 24 lines of prose that nothing kept
+# in step, so the argument lives here, once, next to the check that enforces
+# it.
+#
+# This is ONE shared file where bin/check_graph.py had three blocks of
+# near-identical python. That file wrote down why it refused to share them. To
+# keep every error string byte for byte, the strings would have to become
+# parameters, and the result was one loop plus a six-entry message table per
+# role: fewer lines of control flow, more lines of text that can drift.
+#
+# The trade is different here. The control flow IS the data: a task with a loop
+# and a message. So sharing it costs no message table, only the four flags
+# above, and each flag is a named decision rather than a branch on a role name.
+#
+# What stays per role is what belongs to one role: the fleet's gate and
+# --limit, cicd's `never`, docs' not-`never`. Those are in ./plays-*.yml.
+
+- name: "{{ op_role }}: the playbook that is supposed to reach it"
+  ansible.builtin.set_fact:
+    op_playbook: "{{ fleet_endpoint_playbooks[op_role] }}"
+
+- name: "{{ op_role }}: the task files on disk"
+  ansible.builtin.find:
+    paths: "{{ repo_dir }}/ansible/roles/{{ op_role }}/tasks"
+    patterns: "*.yml"
+    # Not recursive, and that is the rule, not a detail. The role's OPERATIONS
+    # are the task files directly under tasks/. A subdirectory holds the steps
+    # of an operation -- tasks/compose/ and tasks/graph/ are both steps of
+    # `check` -- so a file in one is not an operation and must not be read as a
+    # half-wired command.
+    recurse: false
+  register: op_task_files
+
+- name: "{{ op_role }}: read its declarations"
+  ansible.builtin.slurp:
+    src: "{{ repo_dir }}/{{ item }}"
+  loop:
+    - "ansible/roles/{{ op_role }}/meta/argument_specs.yml"
+    - "{{ op_playbook }}"
+  loop_control:
+    label: "{{ item }}"
+  register: op_declarations
+
+- name: "{{ op_role }}: name what each place says"
+  ansible.builtin.set_fact:
+    op_on_disk: >-
+      {{ op_task_files.files | map(attribute='path') | map('basename')
+         | map('regex_replace', '\.yml$', '') | reject('equalto', 'main')
+         | sort(case_sensitive=true) | list }}
+    op_declared: "{{ fleet_role_meta[op_role].nix.operations | default([], true) }}"
+    op_specs: >-
+      {{ (op_declarations.results[0].content | b64decode | from_yaml | default({}, true)).argument_specs
+         | default({}, true) }}
+    op_plays: "{{ op_declarations.results[1].content | b64decode | from_yaml | default([], true) }}"
+
+- name: "{{ op_role }}: every argument has a description"
+  ansible.builtin.assert:
+    that: "(item.1.value | default({}, true)).description | default('') | length > 0"
+    fail_msg: >-
+      {{ op_role }} argument_specs: entry point '{{ item.0 }}' option
+      '{{ item.1.key }}' has no `description`; ansible-doc then refuses the
+      whole file -- the spec still validates, and the operations stop being
+      discoverable, which is the silent half of the failure
+    quiet: true
+  loop: >-
+    {%- set out = [] -%}
+    {%- for ep in op_specs.keys() | sort(case_sensitive=true) -%}
+    {%- for o in ((op_specs[ep] | default({}, true)).options | default({}, true)) | dict2items -%}
+    {%- set _ = out.append([ep, o]) -%}
+    {%- endfor -%}
+    {%- endfor -%}
+    {{ out }}
+  loop_control:
+    label: "{{ item.0 }}/{{ item.1.key }}"
+
+- name: "{{ op_role }}: every way {{ op_playbook }} enters the role"
+  ansible.builtin.set_fact:
+    op_entries: >-
+      {%- set out = [] -%}
+      {%- for play in op_plays -%}
+      {%- set ptags = play.tags | default([], true) -%}
+      {%- for task in play.tasks | default([], true) -%}
+      {%- for key in ['include_role', 'import_role',
+                      'ansible.builtin.include_role', 'ansible.builtin.import_role'] -%}
+      {%- if key in task -%}
+      {%- set spec = task[key] | default({}, true) -%}
+      {%- if (spec.name | default('')) == op_role -%}
+      {%- set _ = out.append({
+            'entry': spec.tasks_from | default('main'),
+            'label': task.name | default(spec.tasks_from | default('main')),
+            'static': key.endswith('import_role'),
+            'apply_tags': (spec.apply | default({}, true)).tags | default([], true),
+            'tags': (task.tags | default([], true)) + ptags,
+            'play_tags': ptags,
+            'hosts': play.hosts | default('') | string}) -%}
+      {%- endif -%}
+      {%- endif -%}
+      {%- endfor -%}
+      {%- endfor -%}
+      {%- endfor -%}
+      {{ out }}
+
+# ── the four places, as ONE matrix ─────────────────────────────────────────
+# An operation has to appear in all four: a task file under tasks/, an entry in
+# meta/nix.yml's `operations`, an entry point in meta/argument_specs.yml, and a
+# `tasks_from:` in the role's own playbook. Three out of four is a half-wired
+# command, and every one of those was measured silent: the command ran, exited
+# 0, and did nothing.
+#
+# This was SIX asserts, one per direction somebody thought to compare: disk
+# against declared, declared against disk, disk against the specs, the specs
+# against disk, disk against reached, and each playbook entry against disk. Six
+# comparisons is not the same thing as four places, which is why the set of
+# them had gaps -- nothing compared `operations` against argument_specs, or a
+# reached entry against `operations`.
+#
+# The matrix has no directions. It takes every name any of the four places
+# mentions and demands that all four mention it, so it is strictly stronger
+# than the six it replaces, and the message says which places are missing
+# rather than which comparison failed.
+#
+# `main` is left out of the union on purpose. It is a real entry point with no
+# task file and no `operations` entry, which makes it the one name that may
+# appear in some places and not others.
+- name: "{{ op_role }}: where each operation appears"
+  ansible.builtin.set_fact:
+    op_gaps: >-
+      {%- set places = {'a task file': op_on_disk,
+      'meta/nix.yml': op_declared,
+      'meta/argument_specs.yml': op_specs.keys() | list,
+      op_playbook | basename: op_entries | map(attribute='entry') | list} -%}
+      {%- set out = [] -%}
+      {%- for name in places.values() | flatten | reject('equalto', 'main')
+      | unique | sort(case_sensitive=true) -%}
+      {%- set missing = [] -%}
+      {%- for place, members in places.items() -%}
+      {%- if name not in members -%}
+      {%- set _ = missing.append(place) -%}
+      {%- endif -%}
+      {%- endfor -%}
+      {%- if missing -%}
+      {%- set _ = out.append("'" ~ name ~ "' is in "
+      ~ (places.keys() | difference(missing) | join(', '))
+      ~ " but not in " ~ (missing | join(' or '))) -%}
+      {%- endif -%}
+      {%- endfor -%}
+      {{ out }}
+
+- name: "{{ op_role }}: every operation appears in all four places"
+  ansible.builtin.assert:
+    that: op_gaps | length == 0
+    fail_msg: "{{ op_role }}: {{ op_gaps | join('; ') }}"
+    success_msg: >-
+      {{ op_on_disk | length }} operation(s), each in all four places
+
+- name: "{{ op_role }}: no import_role"
+  ansible.builtin.assert:
+    that: >-
+      not item.static
+      or (not op_import_forbidden
+          and (op_specs[item.entry] | default({}, true)).options | default({}, true)
+              | dict2items | selectattr('value.required', 'defined')
+              | selectattr('value.required') | list | length == 0)
+    fail_msg: >-
+      {{ op_playbook | basename }} task '{{ item.label }}': import_role for
+      entry point '{{ item.entry }}'
+      {{ "injects every imported entry point's argument validation into every run"
+         if op_import_forbidden else
+         ", which has required argument(s) " ~
+         ((op_specs[item.entry] | default({}, true)).options | default({}, true)
+          | dict2items | selectattr('value.required', 'defined') | selectattr('value.required')
+          | map(attribute='key') | sort(case_sensitive=true) | join(', ')) ~
+         ". A static import makes Ansible validate them on EVERY run, so one
+            operation's required argument becomes required fleet-wide" }}.
+      Use include_role with an `apply:` block.
+    quiet: true
+  loop: "{{ op_entries }}"
+  loop_control:
+    label: "{{ item.entry }}"
+
+# Tags are NOT inherited by the tasks a dynamic include includes, so selecting
+# an operation by tag runs the include and skips its body: it does nothing and
+# exits 0.
+- name: "{{ op_role }}: every dynamic include carries an apply: block"
+  ansible.builtin.assert:
+    that: "item.static or item.apply_tags | length > 0"
+    fail_msg: >-
+      {{ op_playbook | basename }} task '{{ item.label }}': include_role for
+      '{{ item.entry }}' with no `apply:` block. Tags are not inherited by the
+      tasks a dynamic include includes, so selecting this operation by tag runs
+      the include and skips its body -- it does nothing and exits 0.
+    quiet: true
+  loop: "{{ op_entries }}"
+  loop_control:
+    label: "{{ item.entry }}"
+
+- name: "{{ op_role }}: every tag that reaches the include reaches the operation"
+  ansible.builtin.assert:
+    that: >-
+      item.static or not item.tags or 'always' in item.tags
+      or item.tags | difference(item.apply_tags + (['never'] if op_never_escape else []))
+         | length == 0
+    fail_msg: >-
+      {{ op_playbook | basename }} task '{{ item.label }}': selected by tag(s)
+      {{ item.tags | sort(case_sensitive=true) | join(', ') }} but its apply:
+      block only carries
+      {{ item.apply_tags | sort(case_sensitive=true) | join(', ') }}, so a tag
+      that reaches the include does not reach the operation.
+    quiet: true
+  loop: "{{ op_entries }}"
+  loop_control:
+    label: "{{ item.entry }}"

@@ -1,14 +1,12 @@
 # One entry point per operation, plus `main`, with every option typed and
 # described.
 #
-# Every option needs a `description`, for a reason. Without one,
-# `ansible-doc -t role docs` refuses the ENTIRE file:
-#
-#   All (sub-)options and return values must have a 'description' field
-#
-# The short form `args: {type: list}` still works at run time, so it passes
-# quietly while destroying the findability this file exists for.
-# ../../../check_graph.py also fails on any option here with no description.
+# Every option has to have a `description`, or `ansible-doc -t role docs`
+# refuses the whole file and the operations stop being findable at the one
+# place they are meant to be. The short form `args: {type: list}` still works
+# at run time, which is what makes it quiet. The error it produces, and the
+# check that fails on a missing description, are in
+# ../../fleet/tasks/graph/operations.yml.
 #
 # The default here is `[]`, and that default really is safe, because EVERY form
 # of this operation only reads. ../../cicd defaults to `-c` and `-n` because its

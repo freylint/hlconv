@@ -1,0 +1,26 @@
+# Write the composer Nix reads.
+#
+# This task IS the compiler. `template` is also the thing that tells us whether
+# the tree was stale: `changed` means the committed composer was not what the
+# fleet's data compiles to, and the gate has just put that right. A composer
+# compiled from the previous fleet is valid Nix -- it evaluates cleanly and
+# describes the wrong machine -- so Nix can never see that failure itself.
+#
+# It runs before the evaluation in ../check.yml, which is now the whole of the
+# ordering. There used to be a `git add` between the two, and compiling after
+# it staged and evaluated the PREVIOUS composer and reported success. Every
+# flakeref is `path:` now, so Nix reads this file from where it was just
+# written.
+#
+# It writes a file, so it gets no `check_mode: false`. A --check run still
+# touches nothing. There is no `changed_when: false` either: unlike the python
+# compiler this replaces, which rewrote the file every time and could not tell
+# a real rewrite from a no-op, `template` compares before it writes. So
+# `changed` here is exact.
+- name: Compile the fleet's authored data into the composer Nix reads
+  ansible.builtin.template:
+    src: composed.nix.j2
+    dest: "{{ repo_dir }}/{{ fleet_compose_composed_file }}"
+    mode: "0644"
+    lstrip_blocks: true
+  register: fleet_composer

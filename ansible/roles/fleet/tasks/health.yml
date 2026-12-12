@@ -29,8 +29,9 @@
 #
 # That message describes nothing and names no cause. systemd always prints a
 # state word when it answers, so empty stdout means the command did not run.
-# format.sh needed the same distinction: a tool that could not start says
-# nothing about the thing it was asked to judge.
+# ../../cicd/tasks/format.yml needs the same distinction, and says so where it
+# resolves its formatters: a tool that could not start says nothing about the
+# thing it was asked to judge.
 - name: systemctl answered at all
   ansible.builtin.assert:
     that: sysrun.stdout | length > 0

@@ -2,13 +2,23 @@
 # The fleet, from the command line. One subcommand per operation, sitting in
 # front of ../playbook.yml and the one ../roles/fleet role.
 #
-#   fleet                      gate, then secrets/switch/health per host
-#   fleet switch nixos         one host, gated
-#   fleet install build01      first install -- WIPES THAT HOST'S DISK
-#   fleet check                gate only, touches nothing
-#   fleet ops                  the operations, read from the role
-#   fleet doc                  every entry point and its arguments
-#   fleet -- --check           anything after -- goes to ansible-playbook
+# Usage: fleet [operation] [host] [-- ansible-playbook args...]
+#
+#   deploy  [host]   gate, then secrets, switch and health per host (the default)
+#   check            gate only: graph checks and one evaluation per host
+#   switch  [host]   build and activate
+#   health  [host]   post-switch gate
+#   secrets [host]   place the initial password hash (needs initial_password_hash)
+#   install <host>   FIRST INSTALL -- WIPES THAT HOST'S DISK
+#
+#   ops              the operations this role has, read from the role
+#   doc              ansible-doc for every entry point and its arguments
+#
+# Every operation runs the fleet gate first -- naming a host narrows the deploy,
+# not the gate. Opting out is explicit:
+#   fleet switch nixos -- --skip-tags check
+#
+# Nothing is applied until an operation other than check or doc is named.
 #
 # Here is what this adds over a bare `ansible-playbook --tags`. All of it was
 # MEASURED while the ten endpoint designs were scored:
@@ -17,8 +27,13 @@
 #     a tag, like `--tags swtich`, runs a playbook that does nothing and EXITS
 #     0, which is the worst thing a deploy command can do.
 #   * the operation list is read from roles/fleet/tasks, so the DISPATCH cannot
-#     disagree about which operations exist. (The usage table below is written
-#     by hand, so it can.)
+#     disagree about which operations exist. The usage table above is still
+#     written by hand, so it can, and `fleet ops` is the one to trust. What it
+#     can no longer do is disagree with ITSELF: the table used to be written
+#     twice, once here and once in a heredoc inside usage(), and the two had
+#     already drifted -- this copy was missing `secrets` and `health`
+#     altogether. usage() prints this block now, the way ../../install.sh
+#     prints its own.
 #   * the script fills in the flags you must not forget: --tags install for the
 #     path that destroys data, and --limit for one host.
 #   * naming a host does not switch the gate off. The gate is its own play, on
@@ -42,6 +57,11 @@ set -euo pipefail
 # against an inventory you did not ask for is the worst thing that can happen,
 # so a bad FLEET_DIR is an error on both paths.
 here=$(dirname -- "${BASH_SOURCE[0]}")
+# This file's own path, absolute, resolved BEFORE the `cd` below. usage() reads
+# the header out of it, and a relative $0 stops resolving the moment we cd:
+# measured, `fleet -h` from the repo root gave
+#   sed: can't read ansible/bin/fleet: No such file or directory
+self=$(cd -- "$here" && pwd)/${BASH_SOURCE[0]##*/}
 if [[ -n ${FLEET_DIR:-} ]]; then
   if [[ ! -f $FLEET_DIR/ansible/playbook.yml ]]; then
     printf 'fleet: FLEET_DIR=%s has no ansible/playbook.yml\n' "$FLEET_DIR" >&2
@@ -60,25 +80,11 @@ cd "$root/ansible"
 ops() { basename -s .yml -a roles/fleet/tasks/*.yml | grep -v '^main$' | sort; }
 
 usage() {
-  cat <<USAGE
-usage: fleet [operation] [host] [-- ansible-playbook args...]
-
-  deploy  [host]   gate, then secrets, switch and health per host (the default)
-  check            gate only: graph checks and one evaluation per host
-  switch  [host]   build and activate
-  health  [host]   post-switch gate
-  secrets [host]   place the initial password hash (needs initial_password_hash)
-  install <host>   FIRST INSTALL -- WIPES THAT HOST'S DISK
-
-  ops              the operations this role has, read from the role
-  doc              ansible-doc for every entry point and its arguments
-
-Every operation runs the fleet gate first -- naming a host narrows the deploy,
-not the gate. Opting out is explicit:
-  fleet switch nixos -- --skip-tags check
-
-Nothing is applied until an operation other than check or doc is named.
-USAGE
+  # The one copy of the table is the header of this file. `sed` lifts it back
+  # out and strips the comment marker, which is exactly what ../../install.sh
+  # does with its own. Stdout, not stderr: `fleet -h` is an answer, and the
+  # caller that is reporting an ERROR redirects it below.
+  sed -n '/^# Usage:/,/^# Nothing is applied/s/^# \{0,1\}//p' "$self"
 }
 
 # A `--` in front means "use the default operation, and the rest is for
@@ -139,11 +145,10 @@ case $op in
     ;;
 esac
 
-# install repartitions a machine, so it refuses to address the whole fleet.
-if [[ $op == install && ${#limit[@]} -eq 0 ]]; then
-  printf 'fleet: install names one host: fleet install <host>\n' >&2
-  printf '       (it wipes that host%ss disk, so it will not address the fleet)\n' "'" >&2
-  exit 64
-fi
+# What is NOT here any more: a guard refusing `fleet install` with no host.
+# That check only ever protected a run that came through this script, so
+# `ansible-playbook playbook.yml --tags install` walked straight past it. It is
+# the first assertion in roles/fleet/tasks/install.yml now, in the operation
+# that does the damage, where it covers every way in.
 
 exec ansible-playbook playbook.yml "${tags[@]}" "${limit[@]}" "$@"
