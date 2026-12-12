@@ -1,0 +1,3 @@
+[submodule "ansible/roles/docs/files/journal"]
+	path = ansible/roles/docs/files/journal
+	url = git@github.com:freylint/journal
