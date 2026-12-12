@@ -4,8 +4,8 @@
 # This file is wired in by name. `systems: desktop:` in ../../meta/units.yml is
 # this unit's hand-written data. ../../templates/composed.nix.j2 works that
 # into the generated composer ../composed.nix, and the composer imports this
-# file by path. A system is a plain module, not a flake, and the reason is in
-# ../flake.nix, on its `inputs` block.
+# file by path. No unit is a flake; ../flake.nix says why, on its `inputs`
+# block.
 # The contract is the closed schemas in ../../vars/main.yml.
 #
 # Not every host gets this. The `desktop` role names this system in

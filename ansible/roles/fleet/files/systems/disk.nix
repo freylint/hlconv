@@ -4,8 +4,8 @@
 # It is wired in by name, not by import. `systems: disk:` in
 # ../../meta/units.yml is this unit's hand-written data.
 # ../../templates/composed.nix.j2 works that into the generated composer
-# ../composed.nix, and the composer imports this file by path. For why a system
-# is a plain module and not a flake, see ../flake.nix, on its `inputs` block.
+# ../composed.nix, and the composer imports this file by path. No unit is a
+# flake; ../flake.nix says why, on its `inputs` block.
 #
 # This system uses an input it does not own. Partitioning needs disko's NixOS
 # module imported next to the layout that uses it, and this file does not reach
