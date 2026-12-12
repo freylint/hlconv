@@ -10,8 +10,29 @@ This covers your own writing: answers, commit messages, and comments. It does
 not cover text you are quoting. Every file in this repo already follows the
 rule, so matching a file's voice means writing this way too.
 
-
 - Say when something is unchecked, failed, or skipped. Never imply success.
 - Back a claim about behaviour with one line of real output.
-- Name the file you changed.
 - Warn before a step that destroys something or cannot be undone.
+- Do not put technical notes related to upstream issues in the comments of features.
+- Any workspace build outputs should be directly in the build folder not in any subfolders.
+
+## Tasks an agent may take
+
+They live in the journal, and so do their rules:
+`ansible/roles/docs/files/journal/AGENTS.md`. That file is written to be read
+on its own, because the agent picking a task up may have access to the journal
+repository and nothing else. It is the only copy. Do not restate it here,
+where it could drift.
+
+What that file cannot know is that it is a SUBMODULE from where you are
+standing. So from this repo's root, `--recurse-submodules` is not optional:
+
+    git grep --recurse-submodules -n '^- \[AI:[OX]\]'
+
+A plain `git grep` finds NOTHING inside it. Measured, 0 hits against 2. The
+`^- ` is there so the pattern matches real list items and not the examples
+inside the rules themselves.
+
+If the submodule is not checked out, you will find neither the rules nor the
+tasks, which is the right answer: there is nothing there to do. `git submodule
+update --init` fills it in.
