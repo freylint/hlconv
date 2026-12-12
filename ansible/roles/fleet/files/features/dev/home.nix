@@ -1,37 +1,35 @@
 # Dev toolchains, which here means Python, Rust, Node.js and C/C++, plus VS
 # Code. This is a home-manager module, imported by the users who need them.
 {pkgs, ...}: let
-  # Breeze Dark, the palette this fleet looks like. These are the same values
-  # the shared niri session gives the bar, the launcher and the terminal (see
-  # ../../users/default.nix), and Kate still ships the palette as a Kate
-  # scheme. The names below say what job each colour does, so one edit here
-  # changes every use of it. An eight-digit form built from one of these is the
-  # same colour with an alpha channel.
-  breeze = {
-    # Window background: title bars, menus, side panels.
-    window = "#31363b";
-    # View background: the editor surface and other text views.
-    view = "#1b1e20";
-    # Alternate background: current line, hovers, inset blocks.
-    alternate = "#232629";
-    # Between those two, which is what Breeze gives a side bar.
-    sidebar = "#2a2e32";
-    # Border / separator.
-    border = "#4d4d4d";
-    text = "#fcfcfc";
-    # Inactive or disabled text.
-    textDim = "#7f8c8d";
-    # Source-code text: the default foreground inside a file.
-    code = "#cfcfc2";
-    # Selection and focus.
-    highlight = "#3daee9";
-    link = "#1d99f3";
-    # The positive, neutral and negative set: added, changed, error.
-    positive = "#27ae60";
-    neutral = "#f67400";
-    negative = "#da4453";
-    # Breeze yellow: control-flow keywords and match hints.
-    yellow = "#fdbc4b";
+  breeze = import ../../breeze.nix;
+
+  # One VS Code textMate rule: the scopes it matches, a colour, and sometimes a
+  # fontStyle. These four build the rule so the table below can be a table.
+  #
+  # Written out as attrsets, the 25 rules came to 120 lines, and four fifths of
+  # that was the same three keys over and over. What a reader wants from a
+  # theme is the scope-to-colour mapping, one row per rule, which is what it is
+  # now. The value is the same either way: `settings.foreground = x` and
+  # `settings = {foreground = x;}` are one expression in Nix.
+  #
+  # `style` is for a rule that sets no colour at all, only bold or italic.
+  # markup.bold and markup.italic are the two, and they must not name a
+  # foreground, because markdown emphasis keeps the colour of the text around
+  # it.
+  tok = scope: foreground: {
+    inherit scope;
+    settings = {inherit foreground;};
+  };
+  styled = fontStyle: scope: foreground: {
+    inherit scope;
+    settings = {inherit foreground fontStyle;};
+  };
+  bold = styled "bold";
+  italic = styled "italic";
+  underline = styled "underline";
+  style = fontStyle: scope: {
+    inherit scope;
+    settings = {inherit fontStyle;};
   };
 in {
   home.packages = with pkgs; [
@@ -320,124 +318,31 @@ in {
         # KSyntaxHighlighting use, mapped onto TextMate scopes.
         "editor.tokenColorCustomizations" = {
           "textMateRules" = [
-            {
-              scope = ["comment" "punctuation.definition.comment"];
-              settings = {
-                foreground = "#7a7c7d";
-                fontStyle = "italic";
-              };
-            }
-            {
-              scope = ["comment.block.documentation" "keyword.other.documentation"];
-              settings.foreground = breeze.negative;
-            }
-            {
-              scope = ["keyword" "storage.modifier" "storage.type.function" "keyword.operator.new"];
-              settings = {
-                foreground = breeze.code;
-                fontStyle = "bold";
-              };
-            }
-            {
-              scope = ["keyword.control" "keyword.control.flow"];
-              settings = {
-                foreground = breeze.yellow;
-                fontStyle = "bold";
-              };
-            }
-            {
-              scope = ["keyword.operator" "punctuation" "meta.brace"];
-              settings.foreground = breeze.code;
-            }
-            {
-              scope = ["storage.type" "support.type" "entity.name.type" "entity.name.class" "entity.name.namespace" "entity.other.inherited-class"];
-              settings.foreground = "#2980b9";
-            }
-            {
-              scope = ["entity.name.function" "support.function" "meta.function-call"];
-              settings.foreground = "#8e44ad";
-            }
-            {
-              scope = ["variable" "variable.other" "meta.definition.variable"];
-              settings.foreground = "#27aeae";
-            }
-            {
-              scope = ["variable.parameter"];
-              settings.foreground = breeze.code;
-            }
-            {
-              scope = ["variable.language" "support.variable" "support.class.builtin" "support.function.builtin"];
-              settings = {
-                foreground = breeze.textDim;
-                fontStyle = "bold";
-              };
-            }
-            {
-              scope = ["constant.language" "constant.other" "support.constant"];
-              settings.foreground = "#27aeae";
-            }
-            {
-              scope = ["constant.numeric"];
-              settings.foreground = breeze.neutral;
-            }
-            {
-              scope = ["string" "string.quoted"];
-              settings.foreground = "#f44f4f";
-            }
-            {
-              scope = ["string.regexp" "string.quoted.docstring" "string.unquoted.heredoc"];
-              settings.foreground = breeze.negative;
-            }
-            {
-              scope = ["constant.character" "constant.character.escape"];
-              settings.foreground = breeze.highlight;
-            }
-            {
-              scope = ["keyword.control.import" "keyword.control.at-rule" "meta.preprocessor" "entity.name.function.preprocessor"];
-              settings.foreground = breeze.positive;
-            }
-            {
-              scope = ["entity.other.attribute-name" "meta.attribute" "support.type.property-name" "variable.other.member"];
-              settings.foreground = "#2980b9";
-            }
-            {
-              scope = ["entity.name.tag"];
-              settings.foreground = breeze.code;
-            }
-            {
-              scope = ["markup.heading"];
-              settings = {
-                foreground = breeze.highlight;
-                fontStyle = "bold";
-              };
-            }
-            {
-              scope = ["markup.bold"];
-              settings.fontStyle = "bold";
-            }
-            {
-              scope = ["markup.italic"];
-              settings.fontStyle = "italic";
-            }
-            {
-              scope = ["markup.inserted"];
-              settings.foreground = breeze.positive;
-            }
-            {
-              scope = ["markup.deleted"];
-              settings.foreground = breeze.negative;
-            }
-            {
-              scope = ["markup.changed"];
-              settings.foreground = breeze.neutral;
-            }
-            {
-              scope = ["invalid" "invalid.illegal"];
-              settings = {
-                foreground = breeze.negative;
-                fontStyle = "underline";
-              };
-            }
+            (italic ["comment" "punctuation.definition.comment"] "#7a7c7d")
+            (tok ["comment.block.documentation" "keyword.other.documentation"] breeze.negative)
+            (bold ["keyword" "storage.modifier" "storage.type.function" "keyword.operator.new"] breeze.code)
+            (bold ["keyword.control" "keyword.control.flow"] breeze.yellow)
+            (tok ["keyword.operator" "punctuation" "meta.brace"] breeze.code)
+            (tok ["storage.type" "support.type" "entity.name.type" "entity.name.class" "entity.name.namespace" "entity.other.inherited-class"] "#2980b9")
+            (tok ["entity.name.function" "support.function" "meta.function-call"] "#8e44ad")
+            (tok ["variable" "variable.other" "meta.definition.variable"] "#27aeae")
+            (tok ["variable.parameter"] breeze.code)
+            (bold ["variable.language" "support.variable" "support.class.builtin" "support.function.builtin"] breeze.textDim)
+            (tok ["constant.language" "constant.other" "support.constant"] "#27aeae")
+            (tok ["constant.numeric"] breeze.neutral)
+            (tok ["string" "string.quoted"] "#f44f4f")
+            (tok ["string.regexp" "string.quoted.docstring" "string.unquoted.heredoc"] breeze.negative)
+            (tok ["constant.character" "constant.character.escape"] breeze.highlight)
+            (tok ["keyword.control.import" "keyword.control.at-rule" "meta.preprocessor" "entity.name.function.preprocessor"] breeze.positive)
+            (tok ["entity.other.attribute-name" "meta.attribute" "support.type.property-name" "variable.other.member"] "#2980b9")
+            (tok ["entity.name.tag"] breeze.code)
+            (bold ["markup.heading"] breeze.highlight)
+            (style "bold" ["markup.bold"])
+            (style "italic" ["markup.italic"])
+            (tok ["markup.inserted"] breeze.positive)
+            (tok ["markup.deleted"] breeze.negative)
+            (tok ["markup.changed"] breeze.neutral)
+            (underline ["invalid" "invalid.illegal"] breeze.negative)
           ];
         };
       };

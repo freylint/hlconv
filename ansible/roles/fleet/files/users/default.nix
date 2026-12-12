@@ -25,25 +25,9 @@
   ...
 }: let
   # Breeze Dark, the palette this fleet already looked like. These are the same
-  # values ../features/dev/home.nix gives VS Code, so the editor and the desktop
-  # around it still match now that neither gets its colours from Plasma.
-  breeze = {
-    # Window background: the bar, menus, panels.
-    window = "#31363b";
-    # View background: text views and the lock screen.
-    view = "#1b1e20";
-    # Alternate background: hovers, inset blocks, and the empty workspace
-    # behind the windows, which is where Plasma's plain-colour wallpaper was.
-    alternate = "#232629";
-    border = "#4d4d4d";
-    text = "#fcfcfc";
-    textDim = "#7f8c8d";
-    # Selection and focus: the focus ring, and the bar's active workspace.
-    highlight = "#3daee9";
-    positive = "#27ae60";
-    neutral = "#f67400";
-    negative = "#da4453";
-  };
+  # colours ../breeze.nix holds, which is also where ../features/dev/home.nix
+  # reads them, so the editor and the desktop around it cannot disagree.
+  breeze = import ../breeze.nix;
 
   # The one font this fleet installs, from `fonts.packages` in
   # ../systems/base.nix. It is named once here because four programs below want
