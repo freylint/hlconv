@@ -1,0 +1,86 @@
+# What the repo's own checks say, right now, in one table.
+#
+# This operation REIMPLEMENTS NOTHING. It runs the checks the way an operator
+# would, as subprocesses, and reports their verdicts. Every line of the table
+# is a verdict some other operation already prints, so this file cannot
+# disagree with them about what passing means -- which is the whole risk a
+# status command carries. ../../fleet/tasks/graph/ holds the checks; this holds
+# the summary.
+#
+# It is READ-ONLY, and that takes one flag. The format check writes nothing by
+# default (../defaults/main.yml's `cicd_format_check`), but the fleet gate
+# RENDERS: it writes ../../fleet/files/flake.nix and composed.nix every run.
+# So the gate is invoked with `--check`, which skips the two writes and still
+# does the graph checks and one evaluation per host. MEASURED under --check:
+# `ok=254 changed=0`, with the same `graph ok` line. A status command that
+# edited the work tree would be a surprise worth avoiding for one flag.
+#
+# Plain `ansible-playbook`, not `nix run <flake>#fleet`. ../tasks/deploy.yml
+# goes through the flake because it has to work on a machine with Nix and
+# nothing else. Nothing reaches this operation except Ansible, so the ansible
+# already running is the right one, and a nested flake evaluation would cost
+# seconds to learn nothing.
+
+- name: The formatting check
+  ansible.builtin.command:
+    argv: [ansible-playbook, cicd.yml, --tags, format]
+    chdir: "{{ repo_dir }}/ansible"
+  register: cicd_status_format
+  # The verdict is the point, so a red check must not stop the table from
+  # being printed. The assert at the bottom is what turns red into an exit
+  # status.
+  failed_when: false
+  changed_when: false
+  check_mode: false
+
+- name: The fleet gate
+  ansible.builtin.command:
+    argv: [ansible-playbook, playbook.yml, --tags, check, --check]
+    chdir: "{{ repo_dir }}/ansible"
+  register: cicd_status_gate_run
+  failed_when: false
+  changed_when: false
+  check_mode: false
+  when: cicd_status_gate | bool
+
+- name: Test status
+  ansible.builtin.debug:
+    # One list item per check, each a plain template.
+    #
+    # Every continuation line sits at the SAME indentation as the first. In a
+    # `>-` folded scalar a MORE-indented line keeps its newline instead of
+    # folding to a space, which put a line break in the middle of the table:
+    #   "fleet gate   ok  \ngraph ok -- 3 role(s), ..."
+    msg:
+      - >-
+        formatting   {{ 'ok  ' if cicd_status_format.rc == 0 else 'FAIL' }}
+        {{ cicd_status_format.stdout
+        | regex_search('all [0-9]+ Nix and [0-9]+ shell files are formatted')
+        | default('unformatted; run `fmt`', true) }}
+      - >-
+        fleet gate   {{ 'skip' if not cicd_status_gate | bool
+        else ('ok  ' if cicd_status_gate_run.rc == 0 else 'FAIL') }}
+        {{ 'not asked for (cicd_status_gate: false)'
+        if not cicd_status_gate | bool
+        else (cicd_status_gate_run.stdout
+        | regex_search('graph ok -- .*capabilities')
+        | default('failed; run `fleet check` for the error', true)) }}
+      - >-
+        read-only: the format check writes nothing, and the gate, when it
+        runs, runs with --check
+
+# The table is the output; this is the exit status. A status command that
+# printed FAIL and exited 0 would be the "ran, said nothing useful, succeeded"
+# failure this repo is arranged against, which is why the two are separate
+# tasks rather than one.
+- name: Every check passed
+  ansible.builtin.assert:
+    that:
+      - cicd_status_format.rc == 0
+      - not (cicd_status_gate | bool) or cicd_status_gate_run.rc == 0
+    fail_msg: >-
+      a check failed; the table above says which, and the operation that owns
+      it says why
+    success_msg: >-
+      {{ 2 if cicd_status_gate | bool else 1 }} of
+      {{ 2 if cicd_status_gate | bool else 1 }} checks passed
