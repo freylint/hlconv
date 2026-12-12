@@ -7,18 +7,17 @@
 # written out in six files, and a stale copy does not fail. It evaluates a
 # different tree, or no tree, and says nothing.
 #
-# THE LOCK IS THE MARKER, not flake.nix. Ten tracked flake.nix files exist:
-# this flake and the nine features. A feature declares no inputs, so none of
-# them has a lock of its own. So exactly one tracked flake.lock exists, and its
-# directory is the flake root.
+# THE LOCK IS THE MARKER, not flake.nix. Either works today, because the tree
+# holds exactly one flake.nix and exactly one flake.lock, in the same
+# directory. The lock is the one that stayed right through every move.
 #
-# That replaced a NESTING rule: of the tracked flake.nix files, the fleet's was
-# the one whose directory held all the others. The count kept moving while this
-# repo was built -- fourteen when systems and roles were flakes too, eight
-# after they collapsed, seven while the root flake was generated and out of
-# git, ten now -- and the rule survived every move except the one that took the
-# root flake out of git. The lock rule outlives all of it, because it needs no
-# count and no containment test. It is one fact about what the fleet pins.
+# It replaced a NESTING rule: of the tracked flake.nix files, the fleet's was
+# the one whose directory held all the others. That rule needed a count and a
+# containment test, and the count kept moving -- fourteen when systems and
+# roles were flakes too, eight after those collapsed, seven while the root
+# flake was generated and out of git, ten with the features and sunshine, one
+# now that no unit is a flake. The lock never moved off one. It is a fact
+# about what the fleet pins, not about how its files are arranged.
 #
 # lab/ is left out of the pathspec even though lab/ is not in this checkout,
 # because the measurements that directory recorded had flakes of their own.

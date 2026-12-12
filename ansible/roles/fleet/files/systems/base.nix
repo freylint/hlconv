@@ -37,7 +37,7 @@
   #
   # This host started with no swap at all. So the kernel had nowhere to put a
   # cold anonymous page, and the only way out of a sudden demand for memory was
-  # the OOM killer. Measured with the desktop apps from the feature flakes in
+  # the OOM killer. Measured with the desktop apps from the features in
   # ../features/ running: Committed_AS was about 35 GiB against a 7.6 GiB
   # CommitLimit.
   #

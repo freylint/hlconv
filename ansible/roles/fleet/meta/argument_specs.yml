@@ -48,10 +48,9 @@ argument_specs:
           Where the flake sits inside the work tree, relative to repo_dir. This
           is the one place it is declared, and the graph checks fail if it
           disagrees with the directory of the one tracked flake.lock. The LOCK
-          is the marker, because ten flake.nix files are tracked and only one
-          flake.lock is. The nine features declare no inputs, so none of them
-          has a lock of its own. The fleet pins everything from one lock, which
-          is why there is exactly one.
+          is the marker. The fleet pins everything from one lock, which is why
+          there is exactly one, and that has held through every change of
+          layout.
       flake_dir:
         type: str
         required: true

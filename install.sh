@@ -70,13 +70,12 @@ set -euo pipefail
 # lock, which is why there is exactly one, and real confusion is a hard failure
 # rather than a guess.
 #
-# The lock is the marker because flake.nix is not. Ten tracked flake.nix files
-# exist, this flake and the nine features, so that name picks out no single
-# directory. A feature declares no inputs and so has no lock of its own, which
-# leaves exactly one tracked flake.lock. The rule used to be nesting over
-# tracked `*flake.nix`: the root flake was the one whose directory held all the
-# others. That works again, now that the root flake is back in git, but it
-# needs a containment test where this needs a filename.
+# The lock is the marker, and either name would do today: the tree holds one
+# flake.nix and one flake.lock, in the same directory. The lock is the one that
+# stayed right through every move. The rule used to be nesting over tracked
+# `*flake.nix`, the root flake being the one whose directory held all the
+# others, which needed a count and a containment test. See
+# ansible/roles/fleet/tasks/graph/flake.yml for the counts it went through.
 #
 # This is the LAST remaining second copy of the rule, and it is kept on
 # purpose, because this is the bootstrap. It runs before Nix exists, and so

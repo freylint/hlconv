@@ -29,8 +29,8 @@
 #     `ansible-doc -t role cicd` can print them.
 #
 # No file counts anywhere here, on purpose. The pair measured once (134 files,
-# 36 .nix under the flake) went stale the moment every system, feature and role
-# became its own flake, and a stale count reads exactly like a measured one.
+# 36 .nix under the flake) went stale the first time the units changed shape,
+# and a stale count reads exactly like a measured one.
 # `cicd_format_list: true` prints the current list, and that is the list to
 # trust.
 

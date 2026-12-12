@@ -2,8 +2,8 @@
 #
 # Accounts are declared per host in ../../../../inventory/host_vars/<name>.yml,
 # and ../composed.nix, which is generated from that file, composes them. This
-# file holds only what they share. Optional per-user features are home-manager
-# modules in their own feature flakes. A feature named in a host file reaches
+# file holds only what they share. Optional per-user features are plain
+# home-manager modules. A feature named in a host file reaches
 # an account through the composer's roster, which imports that feature's
 # ../features/<name>/home.nix.
 #

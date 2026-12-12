@@ -64,55 +64,22 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
-    # The fleet's FEATURES, each one its own flake. A feature is a directory
-    # with a flake.nix in it. ./composed.nix names its input straight out
-    # (`inputs.feature-nvf.fleetFeature`), because ../tasks/compose/ worked
-    # out which units this fleet has before Nix ran.
+    # NO UNIT IS AN INPUT. A feature, a system and a role are each a path
+    # inside this flake's own source, imported by ./composed.nix:
+    # ./features/<name>/home.nix, ./systems/<name>.nix, ./roles/<name>.nix.
+    # ../vars/main.yml declares that layout, and ../tasks/compose/ checks it
+    # against what is on disk in both directions.
     #
-    # ONLY features are inputs. A system or a role is one plain .nix file under
-    # this flake's own root (./systems/base.nix, ./roles/desktop.nix). Each is
-    # reached as a PATH INSIDE THIS FLAKE'S SOURCE and imported by
-    # ./composed.nix. Neither kind ever declared an input of its own, so
-    # neither was a flake in anything but shape. And a single file cannot be a
-    # flake input at all. A `path:` input has to be a directory with a real
-    # flake.nix in it, and a wrapper flake cannot point at a file above its own
-    # root (measured: "access to absolute path '/nix/store/body.nix' is
-    # forbidden in pure evaluation mode").
+    # Features used to be nine flakes, listed here as nine `path:` inputs.
+    # Every one of them output exactly the path to the home.nix beside it, and
+    # discarded both of its arguments, which is what the directory layout
+    # already said. So the nine flakes, the nine inputs, and the `unitOutput`
+    # helper that read them are gone. Nix cannot glob flake inputs; it no
+    # longer needs to, because there is nothing left here to glob.
     #
-    # So the lock never resolves a system's flake.nix. What a system gets
-    # instead is the compiler, which checks ../meta/units.yml against the files
-    # on disk in BOTH directions, plus ./composed.nix, which forces every
-    # system's import in `export.systems`, including one no host uses.
-    #
-    # Nix cannot glob flake inputs, so this list is the one place a new feature
-    # is named. The compiler compares ../meta/units.yml against the directory
-    # listing in BOTH directions, but nothing checks THIS LIST against either
-    # of them any more. An input named here with no directory, or a feature
-    # directory with no input here, is now a plain evaluation error. The old
-    # composer's `registry` gave a loud error that named the file instead.
-    #
-    # The `path:` inputs are relative on purpose. They resolve INSIDE this
-    # flake's own source, so a feature's files land under the same
-    # /nix/store/<hash>-source path as this flake's. A feature flake has no
-    # inputs of its own, so it has no flake.lock. The whole tree has exactly
-    # one.
-    #
-    # One line per feature, authored here. Nix cannot glob flake inputs, so
-    # this is the one place a new feature is named as an input, and adding a
-    # directory under ./features without a line here is a plain Nix error
-    # naming the missing attribute.
-    #
-    # The `path:` scheme is not optional: a bare "./features/ai" is a
-    # different flakeref.
-    feature-ai.url = "path:./features/ai";
-    feature-claude-code.url = "path:./features/claude-code";
-    feature-communications.url = "path:./features/communications";
-    feature-dev.url = "path:./features/dev";
-    feature-gaming.url = "path:./features/gaming";
-    feature-nvf.url = "path:./features/nvf";
-    feature-openclaw.url = "path:./features/openclaw";
-    feature-sunshine.url = "path:./features/sunshine";
-    feature-vpn.url = "path:./features/vpn";
+    # A unit was never a flake in more than shape. None declared an input of
+    # its own, because this flake pins everything. That is why the whole tree
+    # has exactly one flake.lock.
   };
 
   outputs = inputs @ {

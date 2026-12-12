@@ -24,9 +24,9 @@ fleet_host:
   # wants a string.
   stateVersion: "26.05"
   zram: true
-  # This is a system NAME. The composer resolves it against
-  # ../../roles/fleet/files/systems. A host cannot name a path inside another
-  # flake, and a system used to be its own flake.
+  # This is a system NAME, not a path. The composer resolves it against
+  # ../../roles/fleet/files/systems and an unknown name lists the known set,
+  # which a path could never do.
   hardware: hardware-nixos
 
   accounts:

@@ -40,105 +40,6 @@
         "type": "github"
       }
     },
-    "feature-ai": {
-      "locked": {
-        "path": "./features/ai",
-        "type": "path"
-      },
-      "original": {
-        "path": "./features/ai",
-        "type": "path"
-      },
-      "parent": []
-    },
-    "feature-claude-code": {
-      "locked": {
-        "path": "./features/claude-code",
-        "type": "path"
-      },
-      "original": {
-        "path": "./features/claude-code",
-        "type": "path"
-      },
-      "parent": []
-    },
-    "feature-communications": {
-      "locked": {
-        "path": "./features/communications",
-        "type": "path"
-      },
-      "original": {
-        "path": "./features/communications",
-        "type": "path"
-      },
-      "parent": []
-    },
-    "feature-dev": {
-      "locked": {
-        "path": "./features/dev",
-        "type": "path"
-      },
-      "original": {
-        "path": "./features/dev",
-        "type": "path"
-      },
-      "parent": []
-    },
-    "feature-gaming": {
-      "locked": {
-        "path": "./features/gaming",
-        "type": "path"
-      },
-      "original": {
-        "path": "./features/gaming",
-        "type": "path"
-      },
-      "parent": []
-    },
-    "feature-nvf": {
-      "locked": {
-        "path": "./features/nvf",
-        "type": "path"
-      },
-      "original": {
-        "path": "./features/nvf",
-        "type": "path"
-      },
-      "parent": []
-    },
-    "feature-openclaw": {
-      "locked": {
-        "path": "./features/openclaw",
-        "type": "path"
-      },
-      "original": {
-        "path": "./features/openclaw",
-        "type": "path"
-      },
-      "parent": []
-    },
-    "feature-sunshine": {
-      "locked": {
-        "path": "./features/sunshine",
-        "type": "path"
-      },
-      "original": {
-        "path": "./features/sunshine",
-        "type": "path"
-      },
-      "parent": []
-    },
-    "feature-vpn": {
-      "locked": {
-        "path": "./features/vpn",
-        "type": "path"
-      },
-      "original": {
-        "path": "./features/vpn",
-        "type": "path"
-      },
-      "parent": []
-    },
     "flake-compat": {
       "flake": false,
       "locked": {
@@ -233,15 +134,6 @@
       "inputs": {
         "claude-desktop": "claude-desktop",
         "disko": "disko",
-        "feature-ai": "feature-ai",
-        "feature-claude-code": "feature-claude-code",
-        "feature-communications": "feature-communications",
-        "feature-dev": "feature-dev",
-        "feature-gaming": "feature-gaming",
-        "feature-nvf": "feature-nvf",
-        "feature-openclaw": "feature-openclaw",
-        "feature-sunshine": "feature-sunshine",
-        "feature-vpn": "feature-vpn",
         "home-manager": "home-manager",
         "nixpkgs": "nixpkgs",
         "nvf": "nvf"

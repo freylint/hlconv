@@ -1,6 +1,6 @@
 # OpenClaw: a self-hosted AI assistant gateway, run as a systemd *user*
-# service. This is a home-manager module, imported per account through
-# ./flake.nix.
+# service. This is a home-manager module, imported per account by
+# ../../composed.nix, which names this file as the feature's `module`.
 #
 # It is a user service for three reasons. All its state lives under $HOME: the
 # config, the sessions and the memory. It is driven through a chat app the

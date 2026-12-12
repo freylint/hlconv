@@ -1,17 +1,18 @@
 # (18) a COLLAPSED unit that still carries a flake output set, and the positive
 # half the collapse rests on.
 #
-# A system and a role are one file each now: systems/<name>.nix or
-# roles/<name>.nix, a plain NixOS module the generated composer imports by
-# path. Only the features are still flakes, because the root flake's lock is
-# the only thing that pins an input.
+# EVERY unit is one file now: systems/<name>.nix, roles/<name>.nix, or a
+# feature's features/<name>/home.nix. Each is a plain module the generated
+# composer imports by path. Features were the last kind still wearing a flake,
+# and their wrapper said only "the module is the home.nix beside me", so it
+# went.
 #
 # What this protects is not a style rule. The collapse is safe for an EDITOR
 # exactly because these files are plain modules. Both editors this fleet
 # installs reach Nix through `nil`, and a language server roots itself on a
-# directory holding flake.nix or .git. The one directory holding both a
-# flake.nix and the single flake.lock is the flake root, so a plain module
-# under it is served exactly as it was when it had a subdirectory of its own.
+# directory holding flake.nix or .git. There is exactly one flake.nix in this
+# tree now, in the same directory as the single flake.lock, so a plain module
+# under it is served exactly as it was when it had a flake of its own.
 #
 # The shape that is NOT safe is a file that keeps the flake wrapper and loses
 # the name. An output set in a file not called flake.nix is out of reach of
@@ -25,15 +26,20 @@
 # None of that is an error. The outputs are just never found, which is the kind
 # of failure these checks exist to catch.
 #
-# features/ is left out on purpose. A feature is still
-# features/<name>/flake.nix, where an output set is the whole point.
+# features/ used to be left out, because a feature was a flake and an output
+# set was the whole point of its flake.nix. It is in scope now, and that is
+# coverage this check gained rather than prose that changed: a `fleetFeature =`
+# left behind in a home.nix is now exactly the unreachable wrapper described
+# above.
 - name: Find the collapsed units
   ansible.builtin.find:
     paths:
       - "{{ repo_dir }}/{{ flake_subdir }}/systems"
       - "{{ repo_dir }}/{{ flake_subdir }}/roles"
+      - "{{ repo_dir }}/{{ flake_subdir }}/features"
     patterns: ["*.nix"]
-    recurse: false
+    # For the features, whose module sits one level down.
+    recurse: true
   register: fleet_collapsed_scan
 
 - name: Read every collapsed unit
@@ -77,8 +83,7 @@
       on it (it roots on flake.nix/.git), and both copies of this repo's flake
       discovery -- tasks/graph/flake.yml and install.sh -- look for the one
       tracked flake.lock and never find it. Nothing errors; the outputs just never run. A
-      collapsed unit is a PLAIN NixOS module: drop the wrapper, or put the file
-      back at <kind>/<name>/flake.nix and declare its input
+      collapsed unit is a PLAIN NixOS module, so drop the wrapper
     success_msg: >-
       {{ fleet_collapsed_scan.files | length }} collapsed unit(s) carry no
       flake wrapper

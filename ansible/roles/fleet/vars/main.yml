@@ -12,8 +12,7 @@
 ---
 # Where the fleet's own files are. There is ONE declaration of the flake's
 # location, `flake_subdir` in ../../../inventory/hosts.yml, and the graph
-# checks compare it against the tracked flake.nix whose directory holds all the
-# others. This role's directory is that flake's parent, so it is derived here
+# checks compare it against the directory of the one tracked flake.lock. This role's directory is that flake's parent, so it is derived here
 # rather than written down a second time.
 fleet_role_subdir: "{{ flake_subdir | dirname }}"
 
@@ -30,15 +29,14 @@ fleet_compose_composed_file: "{{ flake_subdir }}/composed.nix"
 # The three kinds of unit, and what each looks like on disk. This is where a
 # kind's layout is declared, so the checks ask here instead of saying it again.
 #
-#   dir   features/<name>/, holding that unit's flake.nix and its home.nix
+#   dir   features/<name>/, holding that unit's home.nix
 #   file  systems/<name>.nix, roles/<name>.nix: one plain Nix file
 #
-# Only a feature is still a flake, and the reason is its `module`: a path to
-# Nix inside the unit, which has to be inside a flake for a flake to reach it.
-# A system and a role never declared an input of their own, since the root
-# flake pins everything, so each was a plain expression in a flake costume. A
-# single file cannot be a flake input at all: a `path:` input has to be a
-# directory with a real flake.nix in it.
+# No unit is a flake. Each is a plain Nix module the generated composer imports
+# by path. A feature keeps a directory of its own because its module is big
+# enough to want neighbours; a system and a role are one file each. None of
+# them ever declared an input, since the root flake pins everything, so each
+# was a plain expression in a flake costume.
 fleet_unit_layouts:
   features: dir
   systems: file

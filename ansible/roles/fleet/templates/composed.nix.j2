@@ -151,16 +151,12 @@
     kernelPackagesFor
     modulesResolve
     resolveInput
-    unitOutput
     ;
 
-  # Each feature's module, from its own flake's `fleetFeature`.
+  # Each feature's module: the home.nix in its own directory.
   featureModules = {
 {% for name in p.features | sort(case_sensitive=true) %}
-    {{ name }} =
-      (unitOutput "features" {{ nstr(name) }} ["module"]
-        (inputs.feature-{{ name }}.fleetFeature {inherit inputs;}))
-      .module;
+    {{ name }} = ./features/{{ name }}/home.nix;
 {% endfor %}
   };
 

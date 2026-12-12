@@ -2,10 +2,11 @@
 
 This directory is the flake. It holds `flake.nix`, the tree's only
 `flake.lock`, `nixpkgs-config.nix`, `composed.nix`, `fleet-options.nix`,
-`fleet-lib.nix` and `users/`. It also holds the nine smaller flakes that this
-flake pulls together, under `features/`. So that is ten `flake.nix` files and
-one lock file, and all ten are in git. Only one of them has a lock, because
-only the root flake declares inputs. The LOCK is what marks this
+`fleet-lib.nix` and `users/`. It also holds the fleet's units, as plain Nix
+files: one directory per feature under `features/`, and one file per system and
+role under `systems/` and `roles/`. So the tree holds exactly one `flake.nix`
+and one `flake.lock`, side by side in this directory. No unit is a flake. The
+LOCK is what marks this
 directory as the flake root, for both copies of the discovery rule
 ([`../tasks/graph/flake.yml`](../tasks/graph/flake.yml) and
 [`../../../../install.sh`](../../../../install.sh)). There used to be a `pkg/` here too, holding one overlay and a 201 MB
@@ -97,64 +98,56 @@ used to buy -- "a new file is invisible until it is staged" -- is what the gate
 used to `git add` for. It does not stage anything now. It writes the generated
 files and then reads them.
 
-You reach a feature flake the same way when you want to evaluate one by itself,
-with no host composed around it:
+There is one flakeref here, because there is one flake. No unit has an output
+to ask for, so you read a unit as what it is: a plain Nix file. A feature's
+module is `features/<name>/home.nix`.
 
-```
-nix eval --json "path:ansible/roles/fleet/files/features/gaming#fleetFeature" --apply 'f: f {}'
-{"module":"/nix/store/…-source/home.nix"}
-```
-
-`module` is all of it. A feature flake's `units` and `requires` are not there to
-evaluate any more. They are *data*, and they are written in
-[`../meta/units.yml`](../meta/units.yml) instead. Read them the way the composer
-reads them, out of the merged spec. That needs the root flake, so it needs the
-root flake's own form, the first row above:
+A feature's `units` and `requires` are *data*, written in
+[`../meta/units.yml`](../meta/units.yml). Read them the way the composer reads
+them, out of the merged spec:
 
 ```
 nix eval --json "path:$PWD/ansible/roles/fleet/files#fleetExport" --apply 'e: e.features.gaming'
 {"requires":["graphics_32bit","gamemode"],"units":["app-Deadlock*"]}
 ```
 
-A feature takes `path:` for a smaller reason than the root flake does. Its
-`flake.nix` IS tracked, so a git form would work; `path:` is just the same
-spelling as everything else here. The empty `f {}` is enough to apply it
-because a feature declares no inputs. There is no matching trick for a system
-or a role. Those are not flakes and have no output to ask for, so you read them
-as plain files.
+`features/<name>/flake.nix` used to answer `#fleetFeature` with
+`{module = ./home.nix;}`. Nine of them said exactly that, each discarding both
+of its arguments, which is what the directory layout already said. The nine
+flakes and the nine root inputs went together.
 
 ## The three kinds of unit
 
-Only a feature is a flake. A feature is a directory under `features/` with one
-flake and one output, and the output name is the contract. A system and a role
-are single `.nix` files. The generated composer reaches them by import, and the
-contract is whatever the file evaluates to:
+No unit is a flake. The generated composer reaches every one of them by import,
+and the contract is whatever the file evaluates to. There is no output name to
+get right, for any kind:
 
 | kind | what it is | the contract |
 |---|---|---|
 | `systems/<name>.nix` | a plain NixOS module: a lambda over module args, the module body itself | [`composed.nix`](composed.nix) imports the file by path, so it has to exist and has to evaluate as a module. There is no output name to get right, and nothing wraps the body |
-| `features/<name>/` | a flake, output `fleetFeature` | a function → `{module = ./home.nix;}`: that one key and nothing else |
+| `features/<name>/home.nix` | a plain home-manager module | the same import. A feature keeps a directory of its own because its module is big enough to want neighbours, not because anything needs the extra level |
 | `roles/<name>.nix` | a file holding `{}`, an empty attrset | the same import, forced by the composer: still checked against the YAML both ways, still something that has to evaluate |
 
-A system and a role lost their wrapper flakes. Here is why. A `path:` flake
-input has to be a directory with a real `flake.nix` in it, and a flake cannot
-name a file above its own root. So a wrapper flake over a module body in a
-sibling file fails with `error: access to absolute path
-'/nix/store/body.nix' is forbidden in pure evaluation mode`. The body had to sit
-inside the wrapper. Neither kind declared an input of its own, since the root
-pins everything, so neither gained a thing from being a flake. Each was already
-a plain expression in a flake costume, and the wrapper was the only reason every
-unit needed its own directory. A feature keeps its flake, because its one output
-is *a path inside that flake*. That is the case the form exists for.
+Every unit lost its wrapper flake, and the systems and roles went first. Here
+is why they had to. A `path:` flake input has to be a directory with a real
+`flake.nix` in it, and a flake cannot name a file above its own root, so a
+wrapper over a module body in a sibling file fails with `error: access to
+absolute path '/nix/store/body.nix' is forbidden in pure evaluation mode`. The
+body had to sit inside the wrapper, which is why every unit needed a directory.
+
+No unit declared an input of its own, since the root pins everything, so none
+of them gained a thing from being a flake. Features outlived the others by one
+step, on the argument that a feature's one output was *a path inside that
+flake*. That argument does not hold: the path was always `./home.nix`, the file
+right beside the wrapper, so the wrapper only ever restated its own directory
+listing. The composer names `./features/<name>/home.nix` itself now.
 
 Everything else a unit used to declare is plain data, and plain data is written
 in Ansible now. A feature's `units`, `requires` and `extraHomeModules`, a
 system's `extraModules`, and a role's `kernel`, `systems` and `backgroundUnits`
 all live in [`../meta/units.yml`](../meta/units.yml). They reach Nix through the
-generated [`composed.nix`](composed.nix). `module` stays in a feature's flake,
-because it is *a path inside that flake* (`./home.nix`), and a module is the one
-thing YAML cannot hold. A system has no `module` key at all now. The file *is*
-the module. [`composed.nix`](composed.nix) imports it by path instead of
+generated [`composed.nix`](composed.nix). No kind has a `module` key any more.
+The file *is* the module, for a feature as much as for a system. [`composed.nix`](composed.nix) imports it by path instead of
 applying an output and picking one key out of it. So the step that could name
 the wrong key is gone, not just checked. Two units used to reach into a flake
 input: nvf's home-manager module and disko's NixOS module. Both now name it in
@@ -227,8 +220,8 @@ they are past that boundary:
   value to both readers. So the config is exactly one copy, with no second
   `import` that could drift. That matters more than it sounds, because the
   config carries openclaw's `permittedInsecurePackages` version string as well
-  as `allowUnfree`. (A feature is still a flake, so it still cannot reach the
-  config at all.)
+  as `allowUnfree`. A feature's `home.nix` could reach it by path too, now
+  that no feature is a flake root, and none does, for the same reason.
 - a host file can no longer name its hardware module by path.
   [`ansible/inventory/host_vars/nixos.yml`](../../../inventory/host_vars/nixos.yml)
   says `hardware: hardware-nixos`, a system name. The composer resolves it

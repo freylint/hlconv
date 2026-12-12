@@ -3,10 +3,9 @@
 # flake.nix output, and in a system's or a role's output, before each of those
 # collapsed into one plain file.
 #
-# One thing stays in Nix, because it is not data: a FEATURE's `module` path,
-# which is a path inside that feature's own flake. A system and a role are
-# plain Nix files now, like ../files/systems/base.nix and
-# ../files/roles/desktop.nix, imported by path from the generated composer. So
+# Nothing here stays in Nix. Every unit is a plain Nix file the generated
+# composer imports by path: ../files/features/<name>/home.nix,
+# ../files/systems/base.nix, ../files/roles/desktop.nix. So
 # neither has a `module` path left to carry.
 #
 # The set of keys is closed by ../vars/main.yml, and ../tasks/compose/ turns

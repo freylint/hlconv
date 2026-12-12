@@ -23,47 +23,19 @@
     kernelPackagesFor
     modulesResolve
     resolveInput
-    unitOutput
     ;
 
-  # Each feature's module, from its own flake's `fleetFeature`.
+  # Each feature's module: the home.nix in its own directory.
   featureModules = {
-    ai =
-      (unitOutput "features" "ai" ["module"]
-        (inputs.feature-ai.fleetFeature {inherit inputs;}))
-      .module;
-    claude-code =
-      (unitOutput "features" "claude-code" ["module"]
-        (inputs.feature-claude-code.fleetFeature {inherit inputs;}))
-      .module;
-    communications =
-      (unitOutput "features" "communications" ["module"]
-        (inputs.feature-communications.fleetFeature {inherit inputs;}))
-      .module;
-    dev =
-      (unitOutput "features" "dev" ["module"]
-        (inputs.feature-dev.fleetFeature {inherit inputs;}))
-      .module;
-    gaming =
-      (unitOutput "features" "gaming" ["module"]
-        (inputs.feature-gaming.fleetFeature {inherit inputs;}))
-      .module;
-    nvf =
-      (unitOutput "features" "nvf" ["module"]
-        (inputs.feature-nvf.fleetFeature {inherit inputs;}))
-      .module;
-    openclaw =
-      (unitOutput "features" "openclaw" ["module"]
-        (inputs.feature-openclaw.fleetFeature {inherit inputs;}))
-      .module;
-    sunshine =
-      (unitOutput "features" "sunshine" ["module"]
-        (inputs.feature-sunshine.fleetFeature {inherit inputs;}))
-      .module;
-    vpn =
-      (unitOutput "features" "vpn" ["module"]
-        (inputs.feature-vpn.fleetFeature {inherit inputs;}))
-      .module;
+    ai = ./features/ai/home.nix;
+    claude-code = ./features/claude-code/home.nix;
+    communications = ./features/communications/home.nix;
+    dev = ./features/dev/home.nix;
+    gaming = ./features/gaming/home.nix;
+    nvf = ./features/nvf/home.nix;
+    openclaw = ./features/openclaw/home.nix;
+    sunshine = ./features/sunshine/home.nix;
+    vpn = ./features/vpn/home.nix;
   };
 
   roleOutputs = {

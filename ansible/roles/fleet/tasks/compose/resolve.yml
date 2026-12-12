@@ -90,14 +90,12 @@
       {{ fleet_compose_units_file }}:
       {{ item }}.{{ fleet_units[item].keys() | difference(fleet_units_on_disk[item]) | sort(case_sensitive=true) | join(', ' ~ item ~ '.') }}:
       no {{ flake_subdir }}/{{ item }}/<name>{{ '/' if fleet_unit_layouts[item] == 'dir' else '.nix' }} --
-      {{ 'a unit is its own flake, and an entry naming one that does not exist composes
-          nothing. Remove the entry, or add the unit (a directory with its one output,
-          plus its input in ansible/roles/fleet/files/flake.nix)'
+      an entry naming a unit that does not exist composes nothing. Remove the entry,
+      or add the unit:
+      {{ 'a directory holding its home.nix'
          if fleet_unit_layouts[item] == 'dir' else
-         'an entry naming a unit that does not exist composes nothing. Remove the entry,
-          or add the unit (one plain .nix file: a NixOS module for a system, `{}` for a
-          role -- it is not a flake input, so nothing names it in
-          ansible/roles/fleet/files/flake.nix)' }}.
+         'one plain .nix file, a NixOS module for a system and `{}` for a role' }}.
+      No unit is a flake input, so nothing else has to name it.
   loop: "{{ fleet_unit_layouts.keys() | sort(case_sensitive=true) }}"
 
 - name: Every unit on disk is declared

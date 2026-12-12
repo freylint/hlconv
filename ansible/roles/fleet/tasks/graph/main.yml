@@ -57,13 +57,10 @@
 #        nothing left to compare. install.sh keeps its own inline copy on
 #        purpose and was never checked, for the reason written there.
 #
-# ONE CHECK IS NEW: ./flake.yml refuses a TRACKED ../../files/flake.nix. That
-# file is generated on every gate run, and a generated file in git is two
-# copies of one decision.
 #   the PyYAML guards. The python checker and compiler each began by failing
-#        with "this needs PyYAML", because both were loose scripts that could
-#        be run by any interpreter on PATH. Ansible brings its own YAML
-#        reader, so there is no interpreter left to guess at.
+#   with "this needs PyYAML", because both were loose scripts that could be run
+#   by any interpreter on PATH. Ansible brings its own YAML reader, so there is
+#   no interpreter left to guess at.
 - name: The graph checks' own constants
   ansible.builtin.include_vars:
     file: graph.yml

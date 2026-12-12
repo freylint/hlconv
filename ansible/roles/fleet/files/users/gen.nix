@@ -12,8 +12,8 @@
     isNormalUser = true;
     description = "gen";
     # No "gamemode" here. That group belongs to the `gamemode` capability,
-    # which is granted to the accounts that turned on
-    # ../features/gaming/flake.nix, so the daemon and its group cannot come
+    # which is granted to the accounts that turned on the `gaming` feature
+    # (../features/gaming/home.nix), so the daemon and its group cannot come
     # apart. For why being in the group matters, and what broke without it,
     # see ../../meta/capabilities.yml.
     extraGroups = ["networkmanager" "wheel"];
@@ -39,8 +39,9 @@
   # No `imports` here. Which features this account runs is declared in
   # ../../../../inventory/host_vars/nixos.yml, and the composer hands them
   # over, so turning a feature on is one word in the host file. A feature that
-  # brings its own flake input, like nvf, carries it in
-  # ../features/nvf/flake.nix. That is why this file needs no `inputs`.
+  # needs a module from an input it does not own, like nvf, names it as a
+  # dotted path in ../../meta/units.yml and the composer resolves it. That is
+  # why this file needs no `inputs`.
   home-manager.users."gen" = {
     # The git identity, matching the "gen <admin@lmpriestley.com>" that every
     # commit in this flake's history is already signed with. `git commit` failed
