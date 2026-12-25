@@ -1,6 +1,6 @@
 # OpenClaw: a self-hosted AI assistant gateway, run as a systemd *user*
 # service. This is a home-manager module, imported per account by
-# ../../fleet.nix, out of the feature list in that host's ../../hosts/ target,
+# the composer, out of the feature list in that host's ../../hosts/ target,
 # which names this file.
 #
 # It is a user service for three reasons. All its state lives under $HOME: the
@@ -11,14 +11,14 @@
 # A user unit stops when its session ends, which is wrong for an assistant that
 # should always be up. The `linger` capability keeps it running. The feature
 # asks for it and the capability bus grants it. That bus's body is written in
-# ../../../meta/capabilities.yml.
+# the capabilities YAML.
 #
 # Now the insecure flag. nixpkgs marks this package insecure:
 #
 #   "Project uses LLMs to parse untrusted content, making it vulnerable to
 #    prompt injection, while having full access to system by default."
 #
-# ../../nixpkgs-config.nix allows it by name, pinned to the exact version, so a
+# ../../flake.nix allows it by name, pinned to the exact version, so a
 # bump fails loudly instead of inheriting the pass. The risk is accepted and
 # still open. Nothing in this module makes prompt injection impossible. What
 # limits it is openclaw's own machinery, meaning bind mode, auth, its sandbox

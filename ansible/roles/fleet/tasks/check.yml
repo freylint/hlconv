@@ -28,7 +28,7 @@
 # said.
 #
 # THAT IS ABOUT `command` AND `shell`, and only those. `slurp`, `find` and
-# `stat` need neither override, and 18 tasks under ./compose/ and ./graph/
+# `stat` need neither override, and tasks under ./graph/
 # used to carry both anyway. MEASURED, with no overrides at all, normally and
 # again under --check:
 #
@@ -40,11 +40,8 @@
 # module's own behaviour reads as if it were load-bearing, which is why
 # ../../../ansible.cfg dropped `retry_files_enabled` for the same reason.
 #
-# Ansible composes the half of this fleet that is data: ./compose/ writes one
-# ../files/hosts/<name>.nix per host out of the fleet's YAML. ../files/flake.nix
-# and ../files/fleet.nix are
-# hand-written and tracked -- it used to be rendered here too, and that file's
-# own header says what generating it cost.
+# Ansible writes nothing into the flake. Every file in it is hand-written and
+# tracked.
 #
 # There used to be a `git add` here, between the writes and the evaluation, and
 # an ordering trap with it. A git flakeref reads only TRACKED files, so a
@@ -58,62 +55,52 @@
 # Where the flake is, FIRST, before anything uses the path.
 #
 # Everything below is built from one string, `flake_subdir` in
-# ../../../inventory/hosts.yml. The render writes into it, the composer writes
-# into it and every `nix eval` reads it. A stale copy
-# of that string used to fail at the render, as "no such directory", with the
-# real cause nowhere in the message: one line of inventory pointing at a flake
-# that is not there. The python checker had the same ordering and the same gap,
-# because it ran after the render too.
+# ../../../inventory/hosts.yml. Every `nix eval` reads it. A stale copy of that
+# string fails as "no such directory", with the real cause nowhere in the
+# message: one line of inventory pointing at a flake that is not there.
 - name: Where the flake is
   ansible.builtin.include_tasks: graph/flake.yml
 
-# The composer itself, which is the other half of what Ansible composes, and
-# the bigger half. ./compose/ reads the inventory's group_vars and host_vars,
-# meaning all.yml's `fleet_policy` and one host_vars/<host>.yml per host, plus
-# this role's own meta/capabilities.yml and meta/units.yml. It works out the
-# whole composition, which is what each host asked for, in order, with the
-# capability bus spread over the requesters each grant came from. Then it
-# renders ../templates/host.nix.j2 into one ../files/hosts/<name>.nix per host,
-# and the root flake imports every file in that directory. Those files are
-# generated, not kept up by hand.
+# Nothing is composed here any more.
 #
-# The RULES are not generated. ../files/fleet.nix is hand-written: it takes one
-# host's data and says what modules that makes, in what order. A host target
-# carries data and calls it.
+# This used to include a compose step, which read the fleet's YAML,
+# validated it against closed schemas, resolved a role into systems and grew
+# the capability grants, then rendered a ../files/hosts/<name>.nix for Nix to
+# import. Composing one system is Nix's job, so those files are gone and each
+# ../files/hosts/<name>.nix is an authored NixOS module.
 #
-# This used to be bin/compile_manifest.py, a 1500-line python program that
-# read four YAML files Ansible already reads and wrote one Nix file Ansible can
-# template. The data was never Nix's and was never python's. See
-# ./compose/main.yml.
-#
-# It sits before the evaluation below, which is the whole of the ordering now.
-# Nix cannot catch a stale composer itself, because a composer compiled from
-# the previous fleet is valid Nix: it evaluates cleanly and describes the wrong
-# machine.
-- name: Compose
-  ansible.builtin.include_tasks: compose/main.yml
+# What this role still does is choose one of the flake's own
+# nixosConfigurations and activate it. ./switch.yml asks the flake which names
+# exist and refuses anything else.
 
-# The gate reads the fleet's own description of itself BEFORE the graph checks,
-# because they read it too. This is one `nix eval` for the whole gate now: the
-# python checker ran its own, so the fleet was evaluated twice per gate.
+# The configurations the flake exports, which is the only thing this role
+# knows about them.
 #
-# `--json` does more than serialise. The composer's `export` forces each
-# collapsed unit with `lib.seq (import ./systems/<name>.nix)`, and that signal
-# only shows up once something FORCES the attrset. Measured: `nix eval --expr
-# '{a = builtins.seq (throw "BROKEN") {};}'` prints `{ a = «error: BROKEN»; }`
-# and exits 0, while the same expression with --json exits 1. So a bare `nix
-# eval <flake>#fleetExport` typed by hand reports a broken unit as an inline
-# «error: ...» and SUCCEEDS.
-- name: Read the fleet's own description of itself
+# It used to read `fleetExport`: a whole description of every host the composer
+# had compiled, published as the `fleet` fact, so the gate could cross-check
+# the YAML against the Nix. There is no second copy of the facts to cross-check
+# any more. A configuration is an authored NixOS module, and what Nix thinks it
+# contains is the only answer there is.
+#
+# Names only, on purpose. ./switch.yml asks again at deploy time, because the
+# gate and the deploy can be separate runs and the answer is cheap.
+- name: The configurations the flake exports
   ansible.builtin.command:
-    cmd: nix eval --json "{{ flake_ref }}#fleetExport"
-  register: fleet_export
+    cmd: >-
+      nix eval --json "{{ flake_ref }}#nixosConfigurations"
+      --apply builtins.attrNames
+  register: fleet_configurations
   changed_when: false
   check_mode: false
 
-- name: Publish it as facts
+- name: Publish them as a fact
   ansible.builtin.set_fact:
-    fleet: "{{ fleet_export.stdout | from_json }}"
+    fleet_names: "{{ fleet_configurations.stdout | from_json }}"
+
+- name: Say what the flake offers
+  ansible.builtin.debug:
+    msg: >-
+      {{ fleet_names | length }} configuration(s): {{ fleet_names | join(', ') }}
 
 # The graph checks. This used to be bin/check_graph.py, run through
 # `fleet-check`, a flake package that carried its own python because the task

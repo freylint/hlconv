@@ -1,45 +1,31 @@
 # ../tasks/graph/roles.yml reads this file. Ansible's own role machinery
 # does not.
 #
-# This file's one claim is `composes: true`, and it now points the other way
-# round from how it started. This role renders the composition itself, and the
-# `check` operation does it before anything evaluates:
+# This file's one claim is `composes: false`, and it has now pointed every way
+# round. It started false, became true when Ansible took over rendering a host
+# target from YAML, and is false again because that rendering is gone.
 #
-#   ../templates/host.nix.j2 -> one ../files/hosts/<name>.nix per host, from
-#                               ./units.yml, ./capabilities.yml and the
-#                               inventory's group_vars and host_vars
+# Composing one system is Nix's job. Each ../files/hosts/<name>.nix is an
+# authored NixOS module: it imports the systems it is built from and sets its
+# own options, the way any NixOS configuration does. There is no template, no
+# capability bus, no tiers and no YAML for one to read.
 #
-# So Ansible writes the composition, and nobody keeps it up by hand.
+# What this role does now is choose one of the flake's own nixosConfigurations
+# and activate it. ../tasks/check.yml reads the NAMES and nothing else;
+# ../tasks/switch.yml asks again and refuses a name the flake does not have.
 #
-# ../files/flake.nix was a second generated half until it stopped being one.
-# All its template varied was two literal lists -- the feature inputs and one
-# `nixosConfigurations` target per host -- and that file's own header records
-# what generating them cost.
-# The graph checks' check (3) makes sure this line and the files agree both
-# ways. So `composes: true` with no templates/ is an error, and so is
-# `composes: false` next to a template that renders a .nix.
+# The graph checks' check (3) holds this line against the files both ways, so
+# `composes: false` with no templates/ is an error and so is `composes: false`
+# beside a template that renders a .nix. That check is what caught this line
+# when the template went.
 #
-# Here is the floor, and it is lower than it was. What cannot leave Nix is a
-# capability's `config:` snippet in ./capabilities.yml: each one is a
-# *function* of whatever it grants to, and a function cannot be written into
-# YAML. ../templates/host.nix.j2 pastes each snippet word for word and never
-# reads it, so Nix is still the only thing that reads it as Nix. The helpers in
-# ../files/fleet.nix stay for the same reason: they work on Nix values.
-#
-# Everything else moved. The closed schemas are ../vars/main.yml, and the shape
-# checks are ../tasks/compose/validate.yml. The guard did not move and has no
-# replacement: it traced a definition back to the file that wrote it, with
-# Nix's own `definitionsWithLocations`, and nothing outside Nix can do that.
-#
-# The module list is NOT generated, and that is the line this file draws. What
-# modules a host gets, in what order, is hand-written once in
-# ../files/fleet.nix. What each host asked for is generated, per host, in
-# ../files/hosts/. Rules in the hand-written file, data in the generated ones.
-#
-# So what you review is small: `git diff` on ../files/hosts/<name>.nix is what
-# a change to the YAML did to THAT machine, and nothing else.
+# What the old arrangement bought was a small review: `git diff` on a generated
+# ../files/hosts/<name>.nix showed what a YAML edit did to THAT machine. What
+# it cost was the same facts in two languages, a generated file that looked
+# authored, and 853 lines of Ansible to keep the two in step. The diff is now
+# on the authored file itself.
 tier: orchestration
-composes: true
+composes: false
 
 # ../tasks/graph/operations.yml holds this list against the task files on disk,
 # the entry points in meta/argument_specs.yml, and the tasks_from: names in

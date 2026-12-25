@@ -30,8 +30,7 @@ composes: false
 # to assume: that the palette is there, and that every value in it is a colour.
 #
 # That check is also what gives `lib.breeze` a reader inside this repo. The
-# fleet does not read the flake -- it reads the copy of ../files/breeze.nix
-# that its own gate carries into its flake root, because a flake cannot name a
-# file above its own root. Without this operation the flake's one output would
-# be an output nothing here references, which is an output nothing here checks.
+# fleet does not read the flake, because a flake cannot name a file above its
+# own root. Without this operation the flake's one output would be an output
+# nothing here checks.
 operations: [check]

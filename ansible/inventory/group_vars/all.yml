@@ -2,11 +2,11 @@
 # ../../roles/fleet/files/fleet/policy.nix. These values are settings of the
 # fleet. A host may not set them, and they are not a per-role choice. What is
 # per-role, meaning the kernel, the tier-1 systems and the background units,
-# lives in ../../roles/fleet/meta/units.yml under `roles:`.
+# lives in the fleet's units YAML under `roles:`.
 #
 # This is deliberately not an Ansible var a host can override. It lives in
 # group_vars only because that is where a reader expects a fleet-wide fact. The
-# composer (../../roles/fleet/tasks/compose/load.yml) reads this file and
+# composer (the composer's loader) reads this file and
 # nothing else, and it never merges host vars into it. So Ansible's own
 # precedence rules do not apply here: a host_vars entry called `fleet_policy`
 # would be ignored. And a host has no option left for any of this, so it cannot

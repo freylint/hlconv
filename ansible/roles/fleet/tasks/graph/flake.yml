@@ -69,7 +69,7 @@
 
     # (12) the inventory's flake_subdir is the one thing that still names where
     # the flake is, and everything Ansible evaluates is built from it. If it
-    # disagrees with the flake on disk, the gate renders into one directory and
+    # disagrees with the flake on disk, the gate would read one directory and
     # evaluates another. And `nix eval` of a path with no flake.nix reports the
     # whole repo as "not part of a flake", which reads like a broken checkout
     # when the cause is one stale string.

@@ -3,7 +3,7 @@
 #
 # Nix is the only reliable reader of Nix, which is why this asks Nix rather
 # than parsing ../files/breeze.nix. It is the same argument
-# ../../fleet/tasks/graph/export.yml makes for reading an export instead of a
+# ../../fleet/tasks/check.yml makes for reading an export instead of a
 # .nix file.
 #
 # This operation only reads. Every task below carries `check_mode: false` so
@@ -60,7 +60,7 @@
 # it makes a string nothing can read. Nix cannot catch it: a colour is a
 # string, and so is anything else.
 #
-# Lower case, deliberately. The values came from Kate's own scheme in lower
+# Lower case, deliberately. The values came from the Breeze scheme in lower
 # case, and a mixed-case tree would make two spellings of one colour compare
 # unequal to anything doing a string comparison.
 - name: Every value in the palette is a six-digit lower-case hex colour
@@ -78,42 +78,6 @@
       {{ monorepo_breeze | dict2items
          | rejectattr('value', 'match', '^#[0-9a-f]{6}$')
          | map(attribute='key') | sort(case_sensitive=true) | list }}
-  tags: [check]
-
-# The fleet's copy, from this side of it.
-#
-# ../files/breeze.nix is the original and the fleet's gate carries a
-# byte-identical copy into its own flake root, because a flake cannot name a
-# file above its own root. ../../fleet/tasks/graph/composer.yml checks that
-# copy as it writes it. This checks it as the OWNER of the original, which is
-# the half that catches a copy edited after the gate last ran, by anyone who
-# has not run the gate since.
-#
-# `flake_subdir` comes from ../../../inventory/hosts.yml, where the fleet's
-# flake root is declared once for the whole repo. Naming it again here would be
-# a second place to keep one path.
-- name: Read the original and the fleet's copy
-  ansible.builtin.slurp:
-    src: "{{ repo_dir }}/{{ item }}"
-  loop:
-    - "{{ monorepo_palette_file }}"
-    - "{{ flake_subdir }}/breeze.nix"
-  register: monorepo_palette_slurp
-  check_mode: false
-  tags: [check]
-
-- name: The fleet's copy of the palette is the original, byte for byte
-  ansible.builtin.assert:
-    that: >-
-      monorepo_palette_slurp.results[0].content
-      == monorepo_palette_slurp.results[1].content
-    fail_msg: >-
-      {{ flake_subdir }}/breeze.nix is not {{ monorepo_palette_file }}. That
-      copy is GENERATED: run the fleet's gate, which rewrites it and prints the
-      diff. If the difference is one you meant, you made it in the copy, and
-      the gate has thrown it away -- make it in {{ monorepo_palette_file }}.
-    success_msg: >-
-      {{ flake_subdir }}/breeze.nix is the original, byte for byte
   tags: [check]
 
 - name: What this flake exports

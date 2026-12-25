@@ -8,7 +8,7 @@
 #   - the daemon itself, which nixpkgs ships as a systemd USER service plus a
 #     machine-wide package (nixos/modules/services/networking/sunshine.nix)
 #   - CAP_SYS_ADMIN on the binary, through a setcap wrapper, for DRM/KMS
-#     screen capture. This host runs niri, a Wayland compositor, so KMS is how
+#     screen capture. This host runs COSMIC, a Wayland compositor, so KMS is how
 #     a frame gets grabbed at all
 #   - holes in the firewall, which ../../systems/base.nix leaves closed
 #   - uinput, so a remote gamepad and mouse can reach the session
@@ -16,9 +16,9 @@
 #     address
 #
 # All five are in the `sunshine_host` capability in
-# ../../../meta/capabilities.yml, which is where this fleet puts a system
+# the capabilities YAML, which is where this fleet puts a system
 # setting that a feature needs. This feature asks for it in
-# ../../../meta/units.yml, and tier 1 grants it to whoever turned the feature
+# the fleet's units YAML, and tier 1 grants it to whoever turned the feature
 # on.
 #
 # So this file is the SWITCH, not the configuration. A grant is derived from

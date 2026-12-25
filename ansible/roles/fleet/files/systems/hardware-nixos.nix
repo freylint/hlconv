@@ -1,20 +1,20 @@
-# Tier 0. Host `nixos`'s filesystems, microcode and kernel modules. No two
+# Host `nixos`'s filesystems, microcode and kernel modules. No two
 # machines share these, so ../../../../inventory/host_vars/nixos.yml names this
 # system itself, while the role names the rest.
 #
 # Wired in by NAME, not by import. `systems: hardware-nixos:` in
-# ../../meta/units.yml is this unit's hand-written data.
-# ../../templates/host.nix.j2 names it in the host's generated target under
-# ../hosts, and ../fleet.nix imports this file by path. No unit is a flake;
+# the fleet's units YAML is this unit's hand-written data.
+# the host template that used to render this names it in the host's generated target under
+# ../hosts, and .the composer imports this file by path. No unit is a flake;
 # ../flake.nix says why, on its `inputs` block.
-# The contract is the closed schemas in ../../vars/main.yml.
+# The contract is the closed schemas in the role's closed schemas.
 #
 # Tier 0, and one machine only. This used to be ../system/hardware.nix, which
 # read as if it were shared and is not. The filesystem UUIDs, the AMD microcode
 # and the kvm-amd module all belong to one machine. It now sits next to that
 # machine's host spec, so host #2 gets its own.
 #
-# nixpkgs.hostPlatform says which machine this is, so ../fleet.nix writes it
+# nixpkgs.hostPlatform says which machine this is, so .the composer writes it
 # from `system` in the host's own generated target under ../hosts.
 {
   config,

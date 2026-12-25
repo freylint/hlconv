@@ -7,6 +7,40 @@
 # both be true. That operation keeps only what has to happen *before* Nix
 # evaluates anything, which is staging the flake's tracked paths. ./check.yml
 # stages before it evaluates for the same reason.
+# Which configurations exist is the FLAKE's answer, not this role's.
+#
+# `nixosConfigurations` is swept from ../files/hosts, so adding a configuration
+# is adding a file there. This role's whole job at deploy time is to choose one
+# of those names and activate it: it composes nothing here and decides nothing
+# about what a configuration contains.
+#
+# Asking Nix is the point. A name checked against the inventory, or against a
+# list written in this role, can agree with the inventory while disagreeing
+# with the flake, and the failure then arrives from `nix build` as "attribute
+# missing" with no indication of which names were real. This fails first and
+# prints the list.
+- name: Which configurations the flake offers
+  ansible.builtin.command:
+    cmd: >-
+      nix eval --json "{{ flake_ref }}#nixosConfigurations"
+      --apply builtins.attrNames
+  delegate_to: localhost
+  become: false
+  register: fleet_configurations
+  changed_when: false
+  check_mode: false
+
+- name: The configuration named is one the flake has
+  ansible.builtin.assert:
+    that: nix_attr in (fleet_configurations.stdout | from_json)
+    fail_msg: >-
+      no nixosConfiguration '{{ nix_attr }}' in {{ flake_ref }}.
+      It offers: {{ (fleet_configurations.stdout | from_json) | join(', ') }}
+    success_msg: >-
+      {{ nix_attr }} is one of
+      {{ (fleet_configurations.stdout | from_json) | length }}
+      configuration(s) the flake offers
+
 - name: Record the current generation
   ansible.builtin.command:
     cmd: readlink -f /run/current-system

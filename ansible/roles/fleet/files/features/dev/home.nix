@@ -1,11 +1,34 @@
 # Dev toolchains, which here means Python, Rust, Node.js and C/C++, plus VS
 # Code. This is a home-manager module, imported by the users who need them.
 {pkgs, ...}: let
-  # The palette, shared with the niri session in ../../users/default.nix so the
-  # editor and the desktop around it cannot disagree. ../../breeze.nix is a
-  # GENERATED copy of the monorepo role's files/breeze.nix, carried in by the
-  # fleet's gate; edit the original.
-  breeze = import ../../breeze.nix;
+  # Breeze Dark, the palette this fleet looks like. The terminal in
+  # ../../users/default.nix uses two of these same colours.
+  breeze = {
+    # Window background: title bars, menus, side panels.
+    window = "#31363b";
+    # View background: text views, the editor surface, the terminal.
+    view = "#1b1e20";
+    # Alternate background: current line, hovers, inset blocks.
+    alternate = "#232629";
+    # Between those two, which is what Breeze gives a side bar.
+    sidebar = "#2a2e32";
+    # Border / separator.
+    border = "#4d4d4d";
+    text = "#fcfcfc";
+    # Inactive or disabled text.
+    textDim = "#7f8c8d";
+    # Source-code text: the default foreground inside a file.
+    code = "#cfcfc2";
+    # Selection and focus: the focus ring, and the bar's active workspace.
+    highlight = "#3daee9";
+    link = "#1d99f3";
+    # The positive, neutral and negative set: added, changed, error.
+    positive = "#27ae60";
+    neutral = "#f67400";
+    negative = "#da4453";
+    # Breeze yellow: control-flow keywords and match hints.
+    yellow = "#fdbc4b";
+  };
 
   # One VS Code textMate rule: the scopes it matches, a colour, and sometimes a
   # fontStyle. These four build the rule so the table below can be a table.
@@ -107,13 +130,9 @@ in {
         # only the base theme these changes are painted over.
         "workbench.colorTheme" = "Default Dark Modern";
 
-        # Leave the window decoration to the compositor. Under KWin this
-        # meant "make the title bar Breeze too". Under niri it means no title
-        # bar at all. The session asks clients not to draw their own
-        # (`prefer-no-csd` in ../../users/default.nix), and a tiling
-        # compositor draws none itself. So this setting is now what stops VS
-        # Code spending a row on one. The menu bar is a separate thing and
-        # stays inside the window.
+        # Leave the window decoration to the compositor, so VS Code does not
+        # draw a title bar of its own on top of COSMIC's. The menu bar is a
+        # separate thing and stays inside the window.
         "window.titleBarStyle" = "native";
 
         # Breeze is a Kate syntax-highlighting scheme, which means it works

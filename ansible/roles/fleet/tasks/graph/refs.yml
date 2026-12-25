@@ -8,14 +8,10 @@
 # One that does not is a lie that reads like documentation.
 #
 # The property has nothing to do with what language a file is in, so it is not
-# checked per language. Four groups are in scope, and each resolves references
+# checked per language. Three groups are in scope, and each resolves references
 # from a different place:
 #
 #   the flake's own .nix        from the file's own directory
-#   a .nix.j2 template         from where it RENDERS, which is its own
-#                              `resolve_base`. `../systems/disk.nix` in
-#                              host.nix.j2 means <flake>/systems/disk.nix,
-#                              not templates/systems/
 #   the fleet's definition      from the file's own directory
 #   YAML
 #   the markdown                from the file's own directory
@@ -40,30 +36,17 @@
       kind: prose
     # The monorepo role's own Nix, which is the repo's second flake. It sits
     # outside the glob above, and its prose names files the same way the
-    # flake's does. ../../monorepo/files/breeze.nix is the reason this entry
-    # exists: that file's text lives at two paths, here as the original and
-    # inside the flake as the copy the gate carries in, and the rule it follows
-    # to survive both is written in its own header.
+    # flake's does.
     - paths: ["{{ repo_dir }}/ansible/roles/monorepo/files"]
       patterns: ["*.nix"]
       recurse: true
       resolve: own
       kind: prose
-    # A host target is not hand-written in place. It is rendered from
-    # ../../templates/host.nix.j2, which sits OUTSIDE the flake, so the glob
-    # above never sees the template itself. That template is long, and most of
-    # it is measured reasoning that names other files by relative path, so
-    # dropping it would quietly drop every one of those out of coverage.
-    - paths: ["{{ repo_dir }}/ansible/roles"]
-      patterns: ["*.nix.j2"]
-      recurse: true
-      # From where it RENDERS, not where it lives: `../systems/disk.nix` in
-      # host.nix.j2 means <flake>/systems/disk.nix, because the target it
-      # writes lands in <flake>/hosts/. The destination travels with the rule,
-      # rather than being the flake root for every template forever.
-      resolve: rendered
-      resolve_base: "{{ fleet_compose_hosts_dir }}"
-      kind: prose
+    # No *.nix.j2 rule any more. The only template was host.nix.j2, which
+    # rendered a host target out of YAML, and both it and the composer that
+    # fed it are gone: a host is an authored NixOS module now. Nothing in this
+    # tree renders Nix, so there is nothing for a rendered-path rule to check.
+
     # The fleet's own definition files, which are YAML. (13) used to read only
     # .nix and .nix.j2, which covered all the hand-written data back when that
     # data was Nix. The move put it in these files instead: what a capability

@@ -9,9 +9,8 @@ _: {
   };
 
   # This file sets nothing that belongs to this account alone. The shared
-  # home-manager module in ./default.nix carries the whole niri session, which
-  # is the compositor config, the bar, the launcher, notifications, the lock
-  # screen and the theme, plus stateVersion. Firefox comes from
+  # home-manager module in ./default.nix carries the shared theme, the cursor
+  # and the terminal, plus stateVersion. Firefox comes from
   # programs.firefox in ../systems/base.nix, which puts it in the system
   # profile for every account. A per-user pkgs.firefox here would hide that one
   # behind an unwrapped copy, so no uBlock, no Bitwarden, and none of the memory

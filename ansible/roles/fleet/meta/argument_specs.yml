@@ -30,9 +30,10 @@ argument_specs:
           disk. That is a choice now, not a requirement: every file the flake
           reads is tracked again, so the git forms work too and give the same
           derivation. `path:` is kept because it does not care what is staged
-          and does not warn about a dirty tree. ../files/README.md has the
-          measured table. It once carried ?submodules=1, for a submodule under
-          pkg/ that is gone.
+          and does not warn about a dirty tree. The measured table of flake-ref
+          forms was in a README beside the flake, and went with it; the
+          conclusion above is what it supported. `path:` once carried
+          ?submodules=1, for a submodule under pkg/ that is gone.
       repo_dir:
         type: str
         required: true

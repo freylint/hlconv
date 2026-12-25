@@ -1,152 +1,144 @@
-# GENERATED FILE: do not edit.
+# The machine called 'nixos'.
 #
-# Host 'nixos', as ../../tasks/compose/ worked it out. One target per
-# host, so `git diff` on this file shows what changed about THIS machine and
-# nothing else.
+# A PLAIN NixOS module. It imports the systems it is built from and sets its own
+# options, the way any NixOS configuration does. ../flake.nix sweeps this
+# directory, so this file existing is what makes `nixosConfigurations.nixos`
+# exist, and adding a machine is adding a file beside it.
 #
-# It is written from the fleet's hand-written data: ../../meta/units.yml,
-# ../../meta/capabilities.yml, ../../../../inventory/group_vars/all.yml and
-# ../../../../inventory/host_vars/nixos.yml. The fleet role's `check`
-# operation renders it before anything evaluates, so what gets deployed is
-# always what was just compiled. Edit those files. An edit here is wiped on the
-# next `fleet check`.
+# There is no composer any more. This used to be GENERATED, by
+# the host template that used to render this, out of YAML and 853 lines of Ansible that
+# resolved a role into systems, grew capability grants from whoever requested
+# them, and sorted the background units. .the composer then turned that into a
+# module list through a capability bus with tiers. All of it described things
+# the module system describes on its own, so what it produced is written out
+# here instead, once, where it can be read.
 #
-# The ORDER of the lists below is load-bearing. List-valued NixOS options merge
-# in module order, so `systems`, each account's `homeImports` and the grants
-# are in the order the data asked for, not sorted.
-#
-# ../fleet.nix is where these become a module list, and why they are in that
-# order.
+# What that costs: the derived lists are now maintained by hand. Adding the
+# `gaming` feature to an account means also granting the 32-bit graphics and
+# GameMode it needs, and adding its units to the background list in
+# ../systems/tweaks.nix. The composer did that bookkeeping. What it cost in
+# exchange was two languages holding the same facts, and a generated file that
+# looked authored.
 {
-  fleet,
+  pkgs,
   inputs,
   lib,
-}:
-fleet.host {
-  name = "nixos";
-  role = "desktop";
-  hardwareSource = "hardware";
-  system = "x86_64-linux";
-  stateVersion = "26.05";
-  kernel = "zen";
-  zram = true;
+  ...
+}: {
+  # Tier 1 used to order these. They are just imports: the fleet's own systems,
+  # then this machine's hardware. Module order still matters for list-valued
+  # options, so the order is the one the role declared.
+  imports = [
+    # The fleet's own systems, then this machine's hardware.
+    ../systems/base.nix
+    ../systems/desktop.nix
+    ../systems/tweaks.nix
 
-  # Fleet-wide. A host cannot override it.
-  timeZone = "America/New_York";
+    ../systems/hardware-nixos.nix
 
-  # The role's tier-1 units plus the units of every feature that is on,
-  # sorted. Derived, so deleting a feature takes its units with it.
-  backgroundUnits = ["app-Deadlock*" "app-code@*.service" "app-firefox@*.service" "dbus-*-org.freedesktop.Notifications@0.service" "openclaw.service" "waybar.service"];
+    # The home-manager settings every account gets, then one module per
+    # account. These are SYSTEM modules: ../users/gen.nix declares the user and
+    # its home-manager config together, which is why it is imported here and
+    # not into `home-manager.users` below.
+    ../users
+    ../users/gen.nix
+    ../users/media.nix
+  ];
 
-  # Tier 1 from the role, then this host's own tier-0 hardware, then
-  # partitioning if it declares a disk. Each `extraModules` is imported before
-  # the module that uses it.
-  systems = [
+  # The architecture this machine is. `fleet.host` used to set this from a
+  # `system` argument; a plain module sets the option directly.
+  nixpkgs.hostPlatform = "x86_64-linux";
+
+  networking.hostName = "nixos";
+
+  # NixOS' own compatibility marker: a fact about when this machine was
+  # installed, so it never follows the channel. ../flake.nix is on
+  # nixos-unstable and this stays at 26.05 on purpose.
+  system.stateVersion = "26.05";
+
+  time.timeZone = "America/New_York";
+
+  # linux-zen. ../systems/tweaks.nix explains what the zen patchset buys and
+  # what it costs, and reads nothing to find out which kernel it got.
+  boot.kernelPackages = pkgs.linuxPackages_zen;
+
+  # What the capability bus used to grant, written where it is asked for.
+  #
+  # Each line below existed as a `capabilities.<name>.config` function, granted
+  # only if some feature or account requested it. The request graph is gone;
+  # these are the grants it produced for this machine. The feature that wants
+  # each one is named so a removed feature takes its grant with it.
+  #
+  # 32-bit graphics, for the 32-bit Steam client and most games (gaming).
+  hardware.graphics.enable32Bit = true;
+
+  # The GameMode daemon (gaming). ../systems/tweaks.nix configures it; this
+  # turns it on and puts the accounts that play in its group.
+  programs.gamemode.enable = true;
+
+  # The Sunshine game-stream host (sunshine), with the access it needs to
+  # capture a screen.
+  services.sunshine = {
+    enable = true;
+    capSysAdmin = true;
+    openFirewall = true;
+  };
+
+  # Passwordless sudo, for the accounts that asked for it.
+  security.sudo.extraRules = [
     {
-      module = ../systems/base.nix;
-      extraModules = [];
-    }
-    {
-      module = ../systems/desktop.nix;
-      extraModules = [];
-    }
-    {
-      module = ../systems/tweaks.nix;
-      extraModules = [];
-    }
-    {
-      module = ../systems/hardware-nixos.nix;
-      extraModules = [];
+      users = ["gen"];
+      commands = [
+        {
+          command = "ALL";
+          options = ["NOPASSWD"];
+        }
+      ];
     }
   ];
 
-  # Every capability something on this host asked for, in the order it was
-  # first asked for, with the body pasted word for word from
-  # ../../meta/capabilities.yml. Nothing parses it on the way through: Nix is
-  # still the only thing that reads it as Nix.
-  grants = [
-    {
-      capability = "sudo_nopasswd";
-      requesters = ["gen"];
-      accounts = ["gen"];
-      body = {requesters, ...}: {
-        security.sudo.extraRules = [
-          {
-            users = lib.sort (a: b: a < b) requesters;
-            commands = [
-              {
-                command = "ALL";
-                options = ["NOPASSWD"];
-              }
-            ];
-          }
-        ];
-      };
-    }
-    {
-      capability = "linger";
-      requesters = ["gen" "openclaw"];
-      accounts = ["gen"];
-      body = {accounts, ...}:
-        lib.mkMerge (map (u: {users.users.${u}.linger = true;}) accounts);
-    }
-    {
-      capability = "autologin";
-      requesters = ["gen"];
-      accounts = ["gen"];
-      body = {requesters, ...}: {
-        services.fleet.autologinUser = lib.head (lib.sort (a: b: a < b) requesters);
-      };
-    }
-    {
-      capability = "graphics_32bit";
-      requesters = ["gaming"];
-      accounts = ["gen"];
-      body = _: {hardware.graphics.enable32Bit = true;};
-    }
-    {
-      capability = "gamemode";
-      requesters = ["gaming"];
-      accounts = ["gen"];
-      body = {accounts, ...}:
-        lib.mkMerge (
-          [{programs.gamemode.enable = true;}]
-          ++ map (u: {users.users.${u}.extraGroups = ["gamemode"];}) accounts
-        );
-    }
-    {
-      capability = "networkmanager";
-      requesters = ["vpn"];
-      accounts = ["gen" "media"];
-      body = {accounts, ...}:
-        lib.mkMerge (
-          map (u: {users.users.${u}.extraGroups = ["networkmanager"];}) accounts
-        );
-    }
-    {
-      capability = "sunshine_host";
-      requesters = ["sunshine"];
-      accounts = ["gen"];
-      body = _: {
-        services.sunshine = {
-          enable = true;
-          capSysAdmin = true;
-          openFirewall = true;
-        };
-      };
-    }
-  ];
-
-  # One entry per account, in name order, which is the order Nix walks an
-  # attribute set in. `homeImports` keeps the authored feature order, because
-  # that order reaches the roster's module imports.
-  accounts = {
+  users.users = {
+    # linger keeps gen's systemd user units running without a login session,
+    # which openclaw needs. The groups are gamemode (gaming) and
+    # networkmanager (vpn).
     gen = {
-      module = ../users/gen.nix;
-      features = ["dev" "gaming" "ai" "claude-code" "communications" "nvf" "openclaw" "vpn" "sunshine" "quarto"];
-      requires = ["sudo_nopasswd" "linger" "autologin"];
-      homeImports = [
-        (fleet.resolveInput "features" "nvf" "extraHomeModules" "nvf.homeModules.default")
+      linger = true;
+      # mkAfter so these land AFTER the groups ../users/gen.nix sets, which is
+      # the order the capability bus produced when it appended them. Group
+      # membership is a set, so the order changes nothing a user can see; it
+      # keeps the derivation identical to the composed one, which is how this
+      # refactor was checked.
+      extraGroups = lib.mkAfter ["gamemode" "networkmanager"];
+    };
+    # media drives NetworkManager through the vpn feature only.
+    media.extraGroups = ["networkmanager"];
+  };
+
+  # No autologin, and no defaultSession.
+  #
+  # ../systems/desktop.nix runs greetd with tuigreet, and
+  # tuigreet is asked for `--remember --remember-user-session`, so it reopens on
+  # the account and session that last worked. Logging in is one Enter press.
+  #
+  # This IS a behaviour change, and it is deliberate. The old arrangement was
+  # "autologin gen, but only if gen logged in last", built as a unit that read
+  # the old greeter's state file and wrote a drop-in. greetd's own autologin is
+  # `initial_session`, which logs in on every boot with no condition, so the
+  # old behaviour cannot be reproduced exactly.
+  #
+  # It is also what broke this machine once. Autologin never shows the greeter,
+  # so when a second session was installed there was no way to reach it. A
+  # greeter you can see, that remembers what you picked, costs one keypress and
+  # cannot fail that way.
+
+  # The accounts, and the per-account features each one gets.
+  #
+  # `imports` is an ordinary home-manager module list. The order is the one the
+  # account authored, because list-valued options merge in module order.
+  home-manager.users = {
+    gen = {
+      imports = [
+        inputs.nvf.homeModules.default
         ../features/dev/home.nix
         ../features/gaming/home.nix
         ../features/ai/home.nix
@@ -158,14 +150,12 @@ fleet.host {
         ../features/sunshine/home.nix
         ../features/quarto/home.nix
       ];
+      # The same release as the system, so the two cannot drift.
+      home.stateVersion = "26.05";
     };
     media = {
-      module = ../users/media.nix;
-      features = ["vpn"];
-      requires = [];
-      homeImports = [
-        ../features/vpn/home.nix
-      ];
+      imports = [../features/vpn/home.nix];
+      home.stateVersion = "26.05";
     };
   };
 }

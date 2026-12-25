@@ -50,8 +50,17 @@
   gather_facts: true
   tags: [never, install]
   vars:
-    fleet_host_has_disk: "{{ (hostvars['localhost'].fleet.hosts[nix_attr].hasDisk) | default(false) }}"
-    fleet_host_disk_device: "{{ (hostvars['localhost'].fleet.hosts[nix_attr].diskDevice) | default('') }}"
+    # These came from the composer's `fleetExport`, which is gone: this role
+    # reads nothing about a configuration except its NAME. A host that
+    # partitions a disk declares disko in its own
+    # roles/fleet/files/hosts/<name>.nix, so the device is in that
+    # configuration and `install` is where to read it from.
+    #
+    # No host declares a disk today, so these stay empty and `install` has
+    # nothing to wipe. That is the safe direction for an operation that
+    # wipes a disk, and it is why it is still tagged `never`.
+    fleet_host_has_disk: false
+    fleet_host_disk_device: ""
   tasks:
     - name: Install
       ansible.builtin.include_role:

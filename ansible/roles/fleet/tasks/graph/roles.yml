@@ -113,21 +113,12 @@
     quiet: true
   loop: "{{ fleet_role_meta.keys() | sort(case_sensitive=true) }}"
 
-# (3) the `composes:` line has to match the files, both ways.
+# (3) no role renders .nix into the flake, and `composes:` says so.
 #
-# Why this changed. It used to be a flat ban: an orchestration role must not
-# compose config, so `composes: false`, because composition belonged in the
-# flake. That decision has since been reversed. Ansible is the stack that
-# composes now: this role writes every host's target itself, from
-# ../../templates/host.nix.j2, before anything evaluates. A ban would now
-# fail the correct architecture.
+# Ansible templating is being removed. A role may not hold a .nix.j2, and so
+# `composes:` can only be false. The flake's Nix is hand-written, and Nix does
+# the composing.
 #
-# Deleting the check would have been worse. Nothing else reads `composes:`, so
-# it would turn into free text, and a declaration nothing checks is the quiet
-# drift these checks exist to stop. What is left is the part with teeth: the
-# metadata and the files agree. `composes: true` with nothing that composes is
-# a wish. `composes: false` next to a template that writes .nix is a false
-# claim about where composition happens.
 # Only for a role that HAS a templates/ directory. `find` warns rather than
 # fails on a path that is not there, and a warning in a gate is noise that
 # teaches an operator to skim. A role with no templates/ has no templates,
@@ -141,31 +132,15 @@
   register: fleet_role_templates
   when: "(repo_dir ~ '/ansible/roles/' ~ item ~ '/templates') is directory"
 
-- name: A role that claims to compose has something that composes
-  ansible.builtin.assert:
-    that: "item.files | default([]) | length > 0"
-    fail_msg: >-
-      role {{ item.item }}: meta/nix.yml declares `composes: true` but
-      ansible/roles/{{ item.item }}/templates/ holds no .j2, so nothing in the
-      role composes anything -- render the configuration from a template or set
-      `composes: false`
-    quiet: true
-  loop: "{{ fleet_role_templates.results }}"
-  loop_control:
-    label: "{{ item.item }}"
-  when: fleet_role_meta[item.item].nix.composes | default(false)
-
-- name: A role that renders .nix says so
+- name: No role renders .nix
   ansible.builtin.assert:
     that: "item.files | default([]) | map(attribute='path') | select('search', '\\.nix\\.j2$') | list | length == 0"
     fail_msg: >-
-      role {{ item.item }}: meta/nix.yml declares `composes: false` but
-      {{ item.files | default([]) | map(attribute='path') | select('search', '\.nix\.j2$')
+      role {{ item.item }}: {{ item.files | default([]) | map(attribute='path') | select('search', '\.nix\.j2$')
          | map('relpath', repo_dir) | join(', ') }}
-      renders a .nix into the flake, so the role composes configuration and the
-      declaration is false -- set `composes: true`
+      renders a .nix. Ansible must not render anything into the flake -- write the
+      Nix by hand
     quiet: true
   loop: "{{ fleet_role_templates.results }}"
   loop_control:
     label: "{{ item.item }}"
-  when: not (fleet_role_meta[item.item].nix.composes | default(false))

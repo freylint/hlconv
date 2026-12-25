@@ -61,7 +61,7 @@
     patterns: "*.yml"
     # Not recursive, and that is the rule, not a detail. The role's OPERATIONS
     # are the task files directly under tasks/. A subdirectory holds the steps
-    # of an operation -- tasks/compose/ and tasks/graph/ are both steps of
+    # of an operation -- tasks/graph/ is a step of
     # `check` -- so a file in one is not an operation and must not be read as a
     # half-wired command.
     recurse: false

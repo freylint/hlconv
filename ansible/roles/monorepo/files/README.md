@@ -26,39 +26,19 @@ nix eval --json "path:$PWD/ansible/roles/monorepo/files#lib.breeze"
 ansible-playbook ansible/monorepo.yml
 ```
 
-## The palette's two homes
+## The palette
 
-[`breeze.nix`](breeze.nix) is the original. A **byte-identical copy** is
-written into the fleet's flake root, at
-`ansible/roles/fleet/files/breeze.nix`, by
-[`../../fleet/tasks/compose/render.yml`](../../fleet/tasks/compose/render.yml)
-every time the fleet's gate runs.
+[`breeze.nix`](breeze.nix) is the palette. This flake exports it as
+`lib.breeze`, and [`../tasks/check.yml`](../tasks/check.yml) checks it.
 
-The copy exists because a flake cannot name a file above its own root, and the
-two modules that read the palette live inside the fleet's flake:
+The fleet does not read it. A flake cannot name a file above its own root, and
+Ansible writes nothing into the fleet's flake. So the fleet holds its own
+colours in two modules:
 
 - [`../../fleet/files/users/default.nix`](../../fleet/files/users/default.nix)
-  — the niri session: the bar, the launcher, the terminal, the lock screen.
-  Ten of the fourteen colours.
+  — the terminal. Two colours, `view` and `text`.
 - [`../../fleet/files/features/dev/home.nix`](../../fleet/files/features/dev/home.nix)
-  — VS Code's whole colour theme and its token colours. All fourteen.
+  — VS Code's colour theme. All fourteen.
 
-Both of them `import ../breeze.nix`, which is the copy, not this file. **Edit
-this file.** An edit to the copy is thrown away on the next `fleet check`,
-with the diff printed.
-
-Two checks keep the two in step, and neither covers the other:
-
-- [`../../fleet/tasks/graph/composer.yml`](../../fleet/tasks/graph/composer.yml)
-  stands where the copy is written, and catches the gate's own write going
-  wrong.
-- [`../tasks/check.yml`](../tasks/check.yml) stands with the owner of the
-  original, and catches a copy edited by somebody who has not run the gate
-  since.
-
-`breeze.nix` names no file by relative path, which is the one odd thing about
-it. Its text exists at two paths, so a relative path that resolves from one
-would not resolve from the other, and
-[`../../fleet/tasks/graph/refs.yml`](../../fleet/tasks/graph/refs.yml) checks
-every one of them from the directory the file sits in. The paths live here
-instead, in the file that exists once.
+If you change a colour here, change it in those two files too. Nothing checks
+that they agree.

@@ -16,10 +16,9 @@
 #
 #   ./flake.yml             where the flake is, found rather than trusted, by
 #                           the one tracked flake.lock; (12) the inventory's
-#                           declaration of it; and the refusal to let the
-#                           GENERATED flake root be committed. ../check.yml
-#                           includes this one FIRST, before the render, because
-#                           everything the gate does is built from that path
+#                           declaration of it. ../check.yml includes this one
+#                           FIRST, because everything the gate does is built
+#                           from that path
 #   ./roles.yml             (2) a dependency on a role that does not exist,
 #                           (3) a `composes:` line that disagrees with the
 #                           role's files, (6) the set of roles
@@ -38,14 +37,6 @@
 #   ./collapsed-units.yml   (18) a collapsed unit still carrying a flake output
 #                           set, and the positive half: each one parses and is
 #                           a value a module list can take
-#   ./composer.yml          (17) a generated composer that is behind the data
-#                           it was compiled from
-#   ./export.yml            (1) an inventory host with no host_vars file behind
-#                           it or the other way round, (4) a capability or
-#                           feature name that does not exist, (5) a host role
-#                           with no kernel, a host with no filesystems, a disk
-#                           named by an unstable path, and a capability nobody
-#                           requests
 #
 # TWO CHECKS ARE GONE, and both because what they checked is gone with them:
 #
@@ -120,8 +111,3 @@
 - name: The collapsed units
   ansible.builtin.include_tasks: graph/collapsed-units.yml
 
-- name: Every host target, compiled again
-  ansible.builtin.include_tasks: graph/composer.yml
-
-- name: The fleet's own description of itself
-  ansible.builtin.include_tasks: graph/export.yml

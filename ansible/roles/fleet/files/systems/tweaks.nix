@@ -1,10 +1,7 @@
-# Tier 1. Tweaks: scheduling and latency, aimed at games.
+# Tweaks: scheduling and latency, aimed at games.
 #
-# This file is wired in by NAME. `systems: tweaks:` in ../../meta/units.yml is
-# this unit's hand-written data. ../../templates/host.nix.j2 names it in the
-# host's generated target under ../hosts, and ../fleet.nix imports this file by
-# path. No unit is a flake; ../flake.nix says why, on its `inputs` block.
-# The contract is the closed schemas in ../../vars/main.yml.
+# A host imports this file by path, from its own module under ../hosts. No
+# unit is a flake; ../flake.nix says why, on its `inputs` block.
 #
 # Everything here gives up some power, throughput or generality to get lower,
 # steadier frame times on this host: a Ryzen 5 7600X (6 cores, SMT on, so 12
@@ -41,29 +38,44 @@
   # lands in. See gameThrottle.
   #
   # The list is DERIVED, which is the reason the tier hierarchy exists. It is
-  # the tier-1 units the role declares (../../meta/units.yml under
+  # the tier-1 units the role declares (the fleet's units YAML under
   # `roles: desktop:`) plus each turned-on feature's units. The compiler works
   # it out and writes it into the host's target under ../hosts, so deleting a
   # feature takes its
   # entry with it. A glob that matches nothing is not an error, so a
   # hand-written list used to keep a deleted feature's entry around, quietly
   # doing nothing.
-  backgroundUnits = config.fleet.backgroundUnits;
+  # The units this desktop de-weights while a game runs.
+  #
+  # This was `config.fleet.backgroundUnits`, a list the composer grew from the
+  # role's own entries plus the units of every feature any account had, sorted.
+  # It is written out here because the composer is gone. A feature added to an
+  # account does NOT add its units here by itself any more.
+  #
+  # app-Deadlock* is the mod manager, not the game: ./desktop.nix's scope_of
+  # refuses app-steam-app*, which is where Steam puts the title.
+  backgroundUnits = [
+    "app-Deadlock*"
+    "app-code@*.service"
+    "app-firefox@*.service"
+    "dbus-*-org.freedesktop.Notifications@0.service"
+    "openclaw.service"
+  ];
 
   # No scheduler can work out which window the user is looking at.
   #
   # Measured with Steam open and no game running, the desktop already used
-  # about 44% of one core all the time: kwin_wayland 10.7%, Firefox and its
+  # about 44% of one core all the time: the compositor 10.7%, Firefox and its
   # content processes 17%, VS Code 3.8%, steamwebhelper 4.8%. On 12 threads
   # that is about 4% of the machine, so the "it steals a big share" argument is
   # weaker than it was against 6 threads. What still holds is that this is the
   # most *variable* load, so it shows up as frame-time spikes more than as a
   # lower average.
   #
-  # That measurement was taken under Plasma, and the compositor is niri now.
-  # The shape of the argument does not change, because the browser and the
-  # editor are the same processes. But the 10.7% compositor line is not a
-  # number this host has any more, and nothing here has been measured again
+  # That measurement was taken under another desktop, and the compositor is
+  # COSMIC's now. The shape of the argument does not change, because the browser
+  # and the editor are the same processes. But the 10.7% compositor line is not
+  # a number this host has any more, and nothing here has been measured again
   # against the new session.
   #
   # scx_lavd guesses which tasks are latency-critical from how they sleep and
@@ -73,11 +85,8 @@
   # cycle nobody else wants.
   #
   # Two things are out of reach on purpose:
-  #   - the compositor, kwin_wayland then and niri now, is what the game
-  #     presents through. Giving it less weight would add latency to the very
-  #     path this module is about. Under KWin the lever was which effects run.
-  #     Under niri there are no effects to turn off, and the nearest thing is
-  #     `animations { off }` in the config ../users/default.nix writes.
+  #   - the compositor is what the game presents through. Giving it less
+  #     weight would add latency to the very path this module is about.
   #   - steamwebhelper shares app-steam@<hash>.service with the game, because
   #     every Steam child inherits that cgroup. So CPUWeight cannot tell them
   #     apart. GameMode's renice and scx_lavd sort things out *inside* a
@@ -87,10 +96,6 @@
     name = "game-throttle";
     runtimeInputs = [
       pkgs.systemd
-      # For `pgrep`. The derived list below names APPS, and under this
-      # desktop a unit name does not, so we have to find the app by its
-      # binary. See the `app-*` case in the loop.
-      pkgs.procps
     ];
     text = ''
             # gamemoded is a user unit (/etc/systemd/user/gamemoded.service), so this
@@ -117,12 +122,18 @@
               # and the answer is the browser's rather than the game's.
               #
               # 15% is 2.28 GiB of this host's 15.9. It is a percentage rather than
-              # bytes so it follows the machine. On waybar and the notification daemon
-              # it never bites. On Firefox and VS Code it bites at once and holds them
+              # bytes so it follows the machine. On the notification daemon it never
+              # bites. On Firefox and VS Code it bites at once and holds them
               # where they are for as long as the game runs. Raise it if the desktop
               # thrashes while a game runs. That stall is this line working, and it is
               # the trade we are making.
               memhigh=15%
+              # Stop systemd-coredump generating stack traces for as long as the
+              # game runs. See game-coredump-quiet below for what this costs and
+              # what it buys. The `|| true` matters: a custom.start that fails
+              # stops GameMode from starting at all, and a missing stack trace is
+              # not worth losing renice and desiredgov over.
+              systemctl start game-coredump-quiet.service || true
             else
               # 100 is systemd's documented default, and it is what these units run
               # at without being told (they report CPUWeight=[not set] until something
@@ -134,24 +145,69 @@
               # MemoryHigh's documented default, and what the units report before
               # anything touches them.
               memhigh=infinity
+              systemctl stop game-coredump-quiet.service || true
             fi
 
             # Find the unit a process is really in. That is the only way to reach an
-            # app this desktop launched. niri, through fuzzel, starts everything as a
-            # TRANSIENT SCOPE named after the LAUNCHER and its pid, like
-            # `app-niri-fuzzel-2263.scope`. So the unit name says nothing about which
-            # app it is. The `app-<name>@<hash>.service` names the glob list was
-            # written for are what a Plasma-era desktop launch produced. This host
-            # has not run Plasma since ../systems/desktop.nix moved to niri, so those
-            # globs had been matching NOTHING. Measured during a Deadlock session on
-            # 2026-12-11: out of the derived list, only waybar.service and
-            # openclaw.service were ever de-weighted, because those two are the only
-            # real services in it. Firefox and VS Code, the two biggest users of the
+            # app this desktop launched. A launcher can start everything as a
+            # TRANSIENT SCOPE named after the LAUNCHER and its pid, so the unit name
+            # says nothing about which app it is. The `app-<name>@<hash>.service`
+            # names the glob list was written for are only what some launchers
+            # produce, and where they do not, those globs match NOTHING. Measured
+            # during a Deadlock session on 2026-12-11, under an earlier desktop: out
+            # of the derived list, only two units were ever de-weighted, because
+            # those two were the only real services in it. Firefox and VS Code, the two biggest users of the
             # machine and the ones the premise at the top of this file is about, were
             # never touched.
+            # The pids running an app, found by its ARGV[0] and not by comm.
+            #
+            # `pgrep -x "$app"` was here, and it matched NOTHING. /proc/<pid>/comm
+            # is capped at 15 characters and Nix wraps the binary, so Firefox runs
+            # as `.firefox-wrappe`, never `firefox`. Measured on 2026-12-18:
+            # `pgrep -x firefox`, `-x code` and `-x Deadlock` each returned zero
+            # pids, so MemoryHigh and CPUWeight reached only openclaw and the
+            # notification daemon. That is the very state the comment above
+            # says scope_of was written to end. scope_of was right. It was never
+            # handed a pid.
+            #
+            # argv[0] is not truncated. It is read with bash alone, because this
+            # hook's PATH holds only what runtimeInputs put there, and a missing
+            # tool here fails quietly. Three shapes have to come out the same:
+            #
+            #   /run/current-system/sw/bin/firefox          -> firefox
+            #   /nix/store/..-/opt/Discord/.Discord-wrapped -> Discord
+            #   claude                                      -> claude
+            #
+            # Electron rewrites argv[0] to hold its own arguments, so the cut at
+            # the first space comes before the one at the last slash.
+            pids_of() {
+              local proc arg0
+              for proc in /proc/[0-9]*; do
+                [ -r "$proc/cmdline" ] || continue
+                IFS= read -rd "" arg0 <"$proc/cmdline" 2>/dev/null || continue
+                arg0=''${arg0%% *}
+                arg0=''${arg0##*/}
+                arg0=''${arg0#.}
+                arg0=''${arg0%-wrapped}
+                [ "$arg0" = "$1" ] && printf '%s\n' "''${proc##*/}"
+              done
+            }
+
             scope_of() {
               local line
-              line=$(cat "/proc/$1/cgroup" 2>/dev/null) || return 0
+              # `cat` was here, and coreutils is NOT on this hook's PATH: gamemoded
+              # gives it almost nothing, and runtimeInputs above adds only systemd.
+              # So the command was not found, `|| return 0` swallowed it, and this
+              # function returned nothing for every pid it was ever given. That is
+              # the quiet coreutils failure the comment further down warns about,
+              # sitting in this file the whole time. Measured on 2026-12-18:
+              # MemoryHigh and CPUWeight never reached Firefox even once pids_of
+              # was finding its 14 pids.
+              #
+              # A redirect is a bash builtin and needs nothing on PATH. Under
+              # cgroup v2 this file is the single line `0::/<path>`, so one read
+              # takes all of it.
+              IFS= read -r line <"/proc/$1/cgroup" 2>/dev/null || return 0
               # The last part of the cgroup path.
               line=''${line##*/}
               [ -n "$line" ] || return 0
@@ -192,7 +248,7 @@
                   app=''${app%%.*}
                   app=''${app%%\**}
                   if [ -n "$app" ]; then
-                    for pid in $(pgrep -x "$app" 2>/dev/null || true); do
+                    for pid in $(pids_of "$app"); do
                       units="$units
       $(scope_of "$pid")"
                     done
@@ -206,8 +262,20 @@
               # quietly, logging only "Failed to print table: Broken pipe" from the
               # systemctl feeding it. Staying inside bash builtins removes that whole
               # class of problem.
+              # One app is many processes, and they can share one
+              # scope: Firefox was 14 pids in a single launcher scope on
+              # 2026-12-18. Without this guard that is 14 identical
+              # set-property calls. They are harmless, because set-property is
+              # idempotent, but custom.script_timeout is 10 s and the comment
+              # above promises only "a few" calls fit inside it. So each unit is
+              # touched once.
+              seen=""
               while read -r unit _; do
                 [ -n "$unit" ] || continue
+                case " $seen " in
+                  *" $unit "*) continue ;;
+                esac
+                seen="$seen $unit"
                 # `read -r` keeps backslashes as they are, so the \x20 escapes in the
                 # mod manager's unit name survive and set-property takes them word for
                 # word.
@@ -246,8 +314,8 @@ in {
   # than mainline, so now and then a rebuild compiles it.
   #
   # WHICH kernel is not this module's call. The `desktop` role declares it, as
-  # data in ../../meta/units.yml. The role itself is now just the marker file
-  # ../roles/desktop.nix. The composer sets boot.kernelPackages from that data,
+  # data in the fleet's units YAML. The role itself is now just the marker file
+  # the desktop role marker. The composer sets boot.kernelPackages from that data,
   # and a host has no option it could use to disagree.
 
   boot.kernelParams = [
@@ -342,11 +410,28 @@ in {
   #
   # If it goes wrong, it goes wrong gently. sched_ext watchdogs the BPF
   # scheduler, and if it stalls or misbehaves, it throws it out and falls back
-  # to the kernel's own. `systemctl stop scx` undoes it by hand, and
-  # enable = false here turns it off for good.
-  services.scx = {
+  # to the kernel's own. `enable = false` here turns it off for good.
+  #
+  # This is `services.scx-loader`, not `services.scx`. nixpkgs replaced the one
+  # with the other, and the old name now fails the build instead of being
+  # ignored. The daemon is the difference: scx_loader runs the scheduler and
+  # carries a D-Bus interface, so `scxctl` can change schedulers without a
+  # rebuild.
+  #
+  # The unit is `scx_loader.service`, with an UNDERSCORE: it comes from the
+  # package's own unit file, not from the option name. So the by-hand undo is
+  # `systemctl stop scx_loader`. `systemctl stop scx` is the old name and
+  # `scx-loader` is the option's spelling; neither is a unit, and both report
+  # a cheerful "inactive" for a scheduler that is in fact running. Checked on
+  # the deployed system: `systemctl show scx-loader` says LoadState=not-found
+  # while scx_lavd is attached.
+  #
+  # `default_sched` is what it starts with. The module asserts the name against
+  # the schedulers in `schedsPackages`, which defaults to `pkgs.scx.rustscheds`;
+  # scx_lavd is in that set, checked on this nixpkgs.
+  services.scx-loader = {
     enable = true;
-    scheduler = "scx_lavd";
+    config.default_sched = "scx_lavd";
   };
 
   # GameMode: the on-demand half of this module. gamemoded applies these while
@@ -356,10 +441,79 @@ in {
   # idle power and fan noise all day for a benefit only games see.
   #
   # Settings only here. programs.gamemode.enable belongs to the `gamemode`
-  # capability, whose body is written in ../../meta/capabilities.yml and which
+  # capability, whose body is written in the capabilities YAML and which
   # the `gaming` feature asks for. So the daemon exists whether or not this
   # module is in the imports, and the per-user Steam launcher counts on
   # that.
+  # ProcessSizeMax=0 for as long as a game runs, and only then.
+  #
+  # ./base.nix caps the DISK that core dumps may take. This caps the CPU they
+  # cost, which is the other half and the bigger one. Measured on 2026-12-18, a
+  # crash-looping overlay dumped core 2.4 times a second, and systemd-coredump
+  # held 51% of one core for the whole 40-minute session forking, compressing
+  # and tracing each one. A cap on disk does nothing about that.
+  #
+  # ProcessSizeMax=0 means no core is big enough to analyse, so no stack trace
+  # is generated. That is the expensive part. Zero is also the one value that
+  # stops the write: coredump.conf(5) says the core goes to
+  # /var/lib/systemd/coredump either way "unless ProcessSizeMax= is set to 0".
+  # So while a game runs there is no trace AND no file, and MaxUse in
+  # ./base.nix governs the rest of the time.
+  #
+  # It is a drop-in under /run rather than a change to /etc, because /etc is
+  # Nix's. systemd-coredump reads /run/systemd/coredump.conf.d/*.conf and a
+  # drop-in beats the main file. Each dump spawns a fresh systemd-coredump that
+  # parses config as it starts, so writing the file takes effect on the very
+  # next crash with nothing to reload.
+  #
+  # Only while a game runs, because a stack trace is worth having the rest of
+  # the time. It is what named the crashing function on 2026-12-18 and turned a
+  # vague "something is hitching" into a bug that could be fixed.
+  #
+  # /run means a game that dies without its `end` hook leaves this behind until
+  # reboot. That is the same trade the --runtime flag makes in the hook above,
+  # and it fails in the safe direction: the cost is stack traces nobody asked
+  # for going missing, not a desktop left broken.
+  systemd.services.game-coredump-quiet = {
+    description = "Skip core dump stack traces while a game runs";
+    # mkdir and rm. A system unit's PATH is not the login shell's.
+    path = [pkgs.coreutils];
+    serviceConfig = {
+      Type = "oneshot";
+      # The unit has to stay "active" after ExecStart returns, or systemd would
+      # consider it finished and never run ExecStop.
+      RemainAfterExit = true;
+      ExecStart = pkgs.writeShellScript "game-coredump-quiet-start" ''
+        mkdir -p /run/systemd/coredump.conf.d
+        {
+          echo '[Coredump]'
+          echo 'ProcessSizeMax=0'
+        } >/run/systemd/coredump.conf.d/50-game.conf
+      '';
+      ExecStop = pkgs.writeShellScript "game-coredump-quiet-stop" ''
+        rm -f /run/systemd/coredump.conf.d/50-game.conf
+      '';
+    };
+  };
+
+  # The hook above runs as whoever is playing, because gamemoded is a user
+  # unit. Starting a SYSTEM unit from there goes through polkit, so this says
+  # yes for that one unit and nobody else's.
+  #
+  # Result.YES, not AUTH_ADMIN, because there is nothing to type a password
+  # into mid-game and a prompt would just make custom.start time out.
+  security.polkit.extraConfig = ''
+    polkit.addRule(function (action, subject) {
+      if (
+        action.id == "org.freedesktop.systemd1.manage-units" &&
+        action.lookup("unit") == "game-coredump-quiet.service" &&
+        subject.isInGroup("gamemode")
+      ) {
+        return polkit.Result.YES;
+      }
+    });
+  '';
+
   programs.gamemode.settings = {
     general = {
       # amd-pstate-epp honours "performance", and that also pins the energy
@@ -391,9 +545,8 @@ in {
   # helps latency because the game presents to gamescope, and gamescope owns
   # one surface on the session compositor. So the session compositor's own frame
   # scheduling drops out of the present path. It also lets a game run at its
-  # own resolution and refresh rate. This argument was written against KWin and
-  # holds under niri unchanged, because it is about owning a single surface, not
-  # about which compositor owns it.
+  # own resolution and refresh rate. The argument is about owning a single
+  # surface, not about which compositor owns it.
   #
   # capSysNice is off on purpose. It would wrap gamescope in the NixOS setcap
   # wrapper to grant CAP_SYS_NICE. But gamescope starts from a game's Steam
@@ -505,97 +658,4 @@ in {
       }
     ];
   };
-
-  # Left off on purpose:
-  #
-  # - mitigations=off. It is a real win, a few percent, more in syscall-heavy
-  #   work. But it turns off the Spectre and Meltdown class of mitigations on a
-  #   machine that also browses the web. That is not a performance decision.
-  #
-  # - hardware.amdgpu.overdrive. It unlocks the amdgpu ppfeaturemask bits for
-  #   clock, voltage and fan control, which is what LACT drives. It enables
-  #   tuning rather than doing any, and undervolting or overclocking is an
-  #   experiment for one piece of silicon during one session at the machine,
-  #   not something a flake should hold. The power limit raised in
-  #   services.udev.extraRules above needs none of it: power1_cap is writable
-  #   inside the SMU's own min and max without this mask.
-  #
-  # - gamemode's gpu.apply_gpu_optimisations / amd_performance_level = "high".
-  #   It forces the GPU out of its lower DPM states while a game runs. It
-  #   names the card by DRM index, and this host enumerates its only card as
-  #   card1, so it goes quietly wrong the moment that changes. amdgpu DPM also
-  #   ramps fast enough already that the gain is hard to measure.
-  #
-  # - services.ananicy with the CachyOS rules. It nices processes and sets
-  #   ioprio per process name out of a rules database. That repeats what
-  #   scx_lavd works out on its own, through a daemon that walks /proc all the
-  #   time.
-  #
-  # - VRR. This host cannot do it at all. The connector has no vrr_capable
-  #   attribute, and amdgpu creates that only for a sink that advertises
-  #   adaptive sync. The display is saying no. kscreen-doctor reported
-  #   `Vrr: Never` for HDMI-A-1 while this host ran Plasma. niri has the switch
-  #   (`variable-refresh-rate` in an `output` block, which is why the config in
-  #   ../users/default.nix does not write one) and the same sink to ask, so the
-  #   answer does not change. Do not pass --adaptive-sync to gamescope either
-  #   (../features/gaming/home.nix). With no VRR-capable sink it does nothing
-  #   at best.
-  #
-  # - Tearing in fullscreen. This is a REGRESSION, written down rather than
-  #   fixed. KWin 6.6.6 shipped AllowTearing with <default>true</default> in
-  #   its own share/config.kcfg/kwin.kcfg, and no account overrode it, so this
-  #   host had tearing available for the asking. niri 26.04 has no tearing
-  #   control at all: `strings` over the binary finds no such config node, and
-  #   `niri validate` refuses every spelling of one. So a fullscreen game now
-  #   waits for vblank. The cost is up to one frame of latency on a non-VRR
-  #   panel. The one lever left is gamescope, which owns its own present path
-  #   (../features/gaming/home.nix).
-  #
-  # - Resizable BAR. Already on in firmware. BAR 0 on this card spans
-  #   0xfa00000000-0xfbffffffff, which is all 8 GiB of VRAM.
-  #
-  # - NVMe scheduler "none". It looks free and is not. The ioprio = 0 above
-  #   needs a scheduler to act on it, and under "none" there is no queue to
-  #   reorder, so ioprio does nothing. This would quietly delete the tuning
-  #   above to save an overhead too small to see on NVMe. kyber, the zen
-  #   default, is the only cheap option that still sorts requests. bfq would
-  #   honour both ioprio and cgroup IOWeight properly, but it was rejected as
-  #   the heaviest on the CPU a 6-thread host was short of, with a note to look
-  #   again if the thread count or the RAM grew. The thread count has, 6 to 12.
-  #   kyber stays until somebody measures again, not because the original
-  #   reason still holds.
-  #
-  # - IOWeight next to CPUWeight in gameThrottle. systemd maps it onto
-  #   io.weight, which is backed by the io.cost controller, and
-  #   /sys/fs/cgroup/io.cost.qos is empty here, meaning no device is set up.
-  #   Its other reader, io.bfq.weight, needs bfq. So it would set a number
-  #   nothing reads, while looking like it worked.
-  #
-  # Each of the rest is too small to measure on its own:
-  #
-  # - usbcore.autosuspend=-1. It is 2 seconds here, and a HID device in use
-  #   does not autosuspend, so it cannot affect a mouse mid-game. At worst it
-  #   touches the first input after an idle pause, and fixing that would cost
-  #   idle power on every USB device on the machine. It is also not what was
-  #   cutting the mic out, which is the obvious suspect and was checked:
-  #   power/control reads `on` for both USB audio devices (046d:0aba, the
-  #   headset, and 1130:1620), so runtime suspend never applies to either and
-  #   the 2 s delay next to it does nothing. The mic fix is the capture-node
-  #   block above.
-  #
-  # - noatime on /. It saves one metadata write per file per day, which is real
-  #   and tiny. It would mean editing ./hardware-nixos.nix, a hand-written
-  #   tier-0 module for this one machine, and that coupling costs more than the
-  #   write does.
-  #
-  # - net.ipv4.tcp_congestion_control = "bbr". People suggest this for gaming
-  #   all the time, and it aims at the wrong protocol. It governs TCP, and
-  #   competitive game traffic is UDP. What keeps a game's packets ahead of an
-  #   upload running at the same time is the queue discipline, and
-  #   net.core.default_qdisc is already fq_codel by default here. cubic stays.
-  #
-  # - vm.page-cluster = 0. It is right for zram, and the zramSwap module in
-  #   ./base.nix already sets it, so it does not belong here. Repeating it
-  #   would hide a future nixpkgs change to that default rather than protect
-  #   anything.
 }

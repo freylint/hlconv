@@ -102,5 +102,5 @@
 - name: What applies only after a fresh login
   ansible.builtin.debug:
     msg: >-
-      niri/home-manager session settings apply after a full logout and login.
+      COSMIC and home-manager session settings apply after a full logout and login.
   when: not cicd_deploy_check | bool

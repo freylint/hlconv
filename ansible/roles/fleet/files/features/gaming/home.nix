@@ -14,6 +14,10 @@
 #     local-network transfer, would need programs.steam over there. This module
 #     has neither.
 {
+  # `config` is here for config.home.homeDirectory, which the MangoHud block
+  # below writes into its output_folder. Hard-coding /home/gen there would be a
+  # second place to keep an account name.
+  config,
   lib,
   pkgs,
   ...
@@ -113,8 +117,8 @@
   # those, so this is stutter measured, not guessed at from an average.
   #
   # This is not mangohud's job. That overlay reports the frame times, and
-  # `--mangoapp` above turns it on. This says what the machine was doing while
-  # those frames happened, which is the half mangohud cannot see.
+  # `mangohud %command%` turns it on. This says what the machine was doing
+  # while those frames happened, which is the half mangohud cannot see.
   #
   # Nothing here needs privilege. It reads sysfs, /proc and the user's own
   # cgroup, and writes nothing outside $XDG_STATE_HOME, so it is safe to leave
@@ -154,14 +158,59 @@
       watch=''${1:-}
       interval=''${GAMESCOPE_SAMPLE_INTERVAL:-10}
 
-      # The game's cgroup is whatever Steam put the launch options in, which
-      # is app-steam-app<appid>-<pid>.scope. The cheapest way to name it is to
-      # ask a process that is already inside it, instead of going looking. Run
-      # on its own, this is the shell's own scope, whose pressure is not
-      # interesting but is not wrong either.
-      cg=/sys/fs/cgroup$(
+      # Where to read pressure from.
+      #
+      # This USED to be the watch pid's own cgroup, on the reasoning that Steam
+      # puts the launch options in app-steam-app<appid>-<pid>.scope, so asking a
+      # process already inside it is cheaper than going looking. That reasoning
+      # is wrong on this host, and the column it broke is every column that
+      # comes from a cgroup.
+      #
+      # Steam launches the options through `steam-runtime-launch-client
+      # --alongside-steam`, which runs them in the STEAM CLIENT's scope. The
+      # wrapper passes its own $$, exec turns that into gamescope, and gamescope
+      # therefore sits in the client's scope too. The title lands in
+      # app-steam-app* further down, inside the reaper. Measured on 2026-12-18:
+      #
+      #   gamescope  -> a launcher scope for the Steam client  0.89G, swap 0.96G
+      #   the game   -> app-steam-app1422450-35425.scope       8.26G, swap 2.33G
+      #
+      # So a 362-row run reported game_cpu% = 0 on every row while the game held
+      # 4.5 cores, and scope_swap_M tracked the client's swap, not the game's.
+      # Any figure in this file quoted from a stall or scope column predates
+      # this fix and describes the Steam client.
+      #
+      # The fallback below is still that cgroup, because something has to be
+      # read before the title exists. game_cg takes over as soon as it does.
+      cg_fallback=/sys/fs/cgroup$(
         awk -F: '$1=="0"{print $3}' "/proc/''${watch:-self}/cgroup" 2>/dev/null
       )
+      cg=$cg_fallback
+
+      # The scope Steam puts the TITLE in, or empty until it exists.
+      #
+      # This cannot be settled once at startup: the sampler runs from the
+      # wrapper, and the title starts minutes after gamescope does. So the loop
+      # asks again on every tick until it finds one.
+      #
+      # It looks beside the fallback scope, because both are children of the
+      # same app.slice. The biggest one wins, so two games running at once give
+      # the one actually holding memory rather than whichever sorted first.
+      # `''${cg_fallback%/*}` is the parent, by parameter expansion, so this adds
+      # no dependency. A glob that matches nothing leaves the literal pattern,
+      # which the read test below rejects.
+      game_cg() {
+        local dir best=0 pick="" cur
+        for dir in "''${cg_fallback%/*}"/app-steam-app*.scope; do
+          [ -r "$dir/memory.current" ] || continue
+          cur=$(g "$dir/memory.current")
+          if [ "''${cur:-0}" -gt "$best" ]; then
+            best=$cur
+            pick=$dir
+          fi
+        done
+        printf '%s\n' "$pick"
+      }
 
       # This matches on the hwmon node's own name, and on the DRM device that
       # really reports VRAM, never on a card index. This host enumerates its
@@ -290,6 +339,27 @@
         # How long this tick REALLY took, for cpu_pct's divisor.
         tick=$((SECONDS - last))
         last=$SECONDS
+        # Move onto the game's own cgroup the moment Steam makes it. See game_cg
+        # above for why the startup guess is the Steam client's scope and not
+        # the game's.
+        if [ "$cg" = "$cg_fallback" ]; then
+          found=$(game_cg)
+          if [ -n "$found" ]; then
+            cg=$found
+            echo "game-sample: reading $cg" >&2
+            # PSI totals belong to the cgroup they came from, so the baselines
+            # taken against the fallback mean nothing here. Re-read them, which
+            # costs this one row its stall figures (they come out as zero)
+            # rather than printing a delta between two different cgroups.
+            p_cpu=$(psi "$cg/cpu.pressure")
+            p_io=$(psi "$cg/io.pressure")
+            p_mem=$(psi "$cg/memory.pressure")
+            # And look the game up again, because game_pid searches $cg and the
+            # answer it gave for the client's scope was the wrong process.
+            game=
+          fi
+        fi
+
         # This tests `-r /proc/$game/stat`, not `-d /proc/$game`. With $game
         # empty, that second form tests `/proc/`, which is a directory. So the
         # PID got looked up again and the baseline zeroed again on every single
@@ -359,8 +429,8 @@
   # does engage from the inside. Measured live during a Deadlock session on
   # 2026-12-11: `gamemoded -s` reported active, scaling_governor read
   # `performance` against `powersave` at idle, so desiredgov applied, gamemoded
-  # logged `Executing script [... game-throttle start]`, and waybar.service and
-  # openclaw.service were sitting at CPUWeight=20 with MemoryHigh=2.28 GiB.
+  # logged `Executing script [... game-throttle start]`, and the background
+  # services were sitting at CPUWeight=20 with MemoryHigh=2.28 GiB.
   # That is the hook's effect, not just the fact that it ran.
   #
   # It works through a process earlier in Steam's chain than the game. The
@@ -432,9 +502,12 @@
         # starts. ../../systems/tweaks.nix sets capSysNice = false for the same
         # reason, and that is also what makes this package reachable.
         pkgs.gamescope
-        pkgs.jq
-        # For `niri msg`, the compositor's own IPC client.
-        pkgs.niri
+        # For `mangohud`, the overlay GAMESCOPE_HUD turns on below.
+        pkgs.mangohud
+        # For `cosmic-randr`, which reads COSMIC's live output state.
+        pkgs.cosmic-randr
+        # For `awk`, which picks the current mode out of its listing.
+        pkgs.gawk
       ];
       text = ''
         # No --steam here, on purpose. That flag puts gamescope's window
@@ -458,28 +531,38 @@
         fixed_height=${toString pinned.height}
 
         # Match the monitor as it is right now, instead of writing a mode
-        # down here. `niri msg` reports the compositor's live output state, so a
-        # mode changed with `niri msg output` is picked up at the next launch
-        # with no rebuild. This used to be kscreen-doctor, KWin's version of the
-        # same thing, which went away with Plasma (see
-        # ../../systems/desktop.nix).
+        # down here, so a mode changed at runtime is picked up at the next
+        # launch with no rebuild.
         #
-        # It uses focused-output rather than sorting over every output. A game
-        # launches onto the output its Steam window was on, which is the focused
-        # one, so there is no priority field to rank and no primary to pick.
-        # `current_mode` is a position in that output's own `modes` list.
+        # This asks cosmic-randr, which talks to COSMIC's output management.
+        # `list --kdl` prints each output with a `mode` line per mode, and the
+        # live one carries `current=#true`. The line is `mode <w> <h> <rate>`.
         #
-        # Note that the refresh rate comes in millihertz and gets rounded.
-        # gamescope takes whole frames per second, while a mode advertises
-        # something like 143970.
+        # It takes the FIRST current mode it finds. cosmic-randr has no notion
+        # of focus, and this host has one monitor, so that is the right one.
+        # On a second monitor this would pick by listing order rather than by
+        # where the game opens.
+        #
+        # The rate is in millihertz, and gamescope takes whole frames per
+        # second, so it is divided by 1000 and rounded. A value under 1000 is
+        # taken to be in Hz already.
+        #
+        # NOT YET SEEN WORKING. The awk below is written from the shape of
+        # cosmic-randr's KDL, and this host has not logged into the COSMIC
+        # session to check it against real output. The branch is non-fatal
+        # either way: with no mode, gamescope sizes itself to the display it
+        # opens on, and the `else` says so on stderr.
         #
         # A pinned wrapper still asks. The refresh rate it reads is the panel's,
         # and capping frames to it is right whatever the resolution is.
         if mode=$(
-          niri msg -j focused-output 2>/dev/null |
-            jq -r '
-              .modes[.current_mode]
-              | "\(.width) \(.height) \((.refresh_rate / 1000) | round)"
+          cosmic-randr list --kdl 2>/dev/null |
+            awk '
+              $1 == "mode" && /current=#true/ {
+                rate = $4 >= 1000 ? $4 / 1000 : $4
+                printf "%d %d %d\n", $2, $3, rate + 0.5
+                exit
+              }
             '
         ) && [ -n "$mode" ]; then
           read -r width height refresh <<<"$mode"
@@ -541,18 +624,39 @@
         #
         #   GAMESCOPE_HUD=1 gamescope-game %command%
         #
-        # --mangoapp is gamescope's own way of doing this, which is why
-        # `mangohud %command%` is written up below as the choice for a game that
-        # is not running under gamescope. Stacking the two makes them fight over
-        # one overlay.
+        # This used to add gamescope's own --mangoapp. It does not any more. On
+        # this host mangoapp cannot open the nested X display, so it dies the
+        # moment it starts and gamescope starts it again for as long as the
+        # game runs. Measured during a Deadlock session on 2026-12-18: 5,647
+        # crashes in 40 minutes, about 2.4 a second. Each one wrote a 1.6 MB
+        # core dump and about 1,496 lines to the journal. That cost 51% of one
+        # core the whole session and left 4.1 GB in
+        # /var/lib/systemd/coredump. The overlay never drew a frame.
         #
-        # This is an `if` rather than `[ -n ... ] && args+=(...)`. That short
-        # form is safe where it sits today, but under the `set -e`
+        # So the variable now says where the overlay went instead of turning a
+        # broken one on. Ignoring it in silence would be worse: the symptom was
+        # a session with no overlay and no reason given.
+        #
+        # So the variable now runs mangohud instead. It goes on the INSIDE, next
+        # to the game and after gamemoderun, because it is a Vulkan layer that
+        # has to load into the game's own process. Nothing fights it for the
+        # overlay now that --mangoapp is gone, which was the old reason not to
+        # pair the two.
+        #
+        # NOT yet seen drawing on screen. The wrapper builds and `mangohud`
+        # resolves on its PATH, and that is all that has been checked. It is
+        # here because the host it is meant to debug has no overlay at all
+        # right now.
+        #
+        # This is an `if` rather than `[ -n ... ] && ...`. That short form is
+        # safe where it sits today, but under the `set -e`
         # writeShellApplication applies, it kills the script if it is ever the
         # last command or gets moved into a function. Two lines avoid that
         # edge.
+        hud=()
         if [ -n "''${GAMESCOPE_HUD:-}" ]; then
-          args+=(--mangoapp)
+          hud=(mangohud)
+          echo "${name}: overlay on, through mangohud" >&2
         fi
 
         # Sample the host for as long as the session runs, into a TSV:
@@ -616,7 +720,7 @@
             -e 'gamemodeauto: dlopen failed' >&2
         )
 
-        exec gamescope "''${args[@]}" -- gamemoderun "$@"
+        exec gamescope "''${args[@]}" -- gamemoderun ''${hud[@]+"''${hud[@]}"} "$@"
       '';
     };
 
@@ -660,10 +764,16 @@ in {
     # The same sandbox on its own: `steam-run ./some-prebuilt-binary`.
     steam-run
 
-    # The frame-timing and temperature overlay. For a game that is not under
-    # `gamescope-game`, set that game's Steam launch options to
-    # `mangohud %command%`. Under gamescope, pass gamescope's own --mangoapp
-    # instead.
+    # The frame-timing and temperature overlay. Set a game's Steam launch
+    # options to `mangohud %command%`.
+    #
+    # Under `gamescope-game` or `gamescope-compy`, use GAMESCOPE_HUD=1 instead
+    # and the wrapper runs this for you. gamescope's own --mangoapp is no
+    # longer passed, because mangoapp crash-loops on this host. See the
+    # GAMESCOPE_HUD comment in `mkGamescopeWrapper` for the measurement.
+    #
+    # It stays in home.packages as well as the wrappers' runtimeInputs, so a
+    # game that is not under a wrapper can still have it.
     mangohud
 
     # The mod manager for Deadlock. It edits that game's files inside the
@@ -749,17 +859,57 @@ in {
 
   xdg.dataFile."applications/steam.desktop".source = "${steam-desktop-entry}/steam.desktop";
 
+  # MangoHud's own config, which is what makes it WRITE a frame log and not
+  # just draw one.
+  #
+  # This was a hand-written file in ~/.config for a day, which is the reason it
+  # is here now: the thing that finally measured the hitching on 2026-12-18 was
+  # sitting outside the flake, where a reinstall loses it and nobody reading
+  # this tree would know it existed.
+  #
+  # What each line is for:
+  #   output_folder   where the CSV lands. The files are named after the GAME,
+  #                   as deadlock_<date>_<time>.csv, NOT after mangohud. A full
+  #                   day was lost looking for ~/MangoHud*.csv, which never
+  #                   matches anything.
+  #   log_interval=0  a row per frame rather than a sampled average. The point
+  #                   is the tail, and an average hides exactly that.
+  #   autostart_log=5 start logging 5 s after the game does, with no keypress.
+  #                   A log that needs a key bind is a log nobody has when the
+  #                   stutter happens.
+  #   log_duration=0  no cut-off. A 780-minute session logged 3,020,839 frames
+  #                   under this, so 0 really is unlimited here.
+  #   frame_timing=1  the per-frame times themselves, which is the only column
+  #                   that separated a pacing problem from a throughput one.
+  #
+  # It also writes a _summary.csv per run, which is where the 1% and 0.1% low
+  # figures come from. Those are the numbers to read first.
+  #
+  # The cost is disk: about 23 MB per 40 minutes of play, in $HOME. Worth it
+  # while this host still stutters. When it stops, this block is the thing to
+  # delete, and the sampler in ./home.nix is the one to keep.
+  xdg.configFile."MangoHud/MangoHud.conf".text = ''
+    output_folder=${config.home.homeDirectory}
+    log_interval=0
+    autostart_log=5
+    log_duration=0
+    frame_timing=1
+    fps
+    frametime
+  '';
+
   # The ceiling on Mesa's on-disk pipeline cache, raised from the 1 GiB
   # default.
   #
   # Somebody asked for this, and no measurement has earned it yet. Saying so
   # plainly, because this is where the comment it replaces said to wait. The
   # test that comment named still has not fired. ~/.cache/mesa_shader_cache is
-  # 18 MiB, up from 9.7 MiB when that comment was written, which is 1.8% of the
-  # default ceiling. So nothing is being thrown out and nothing recompiles for
-  # want of room. Raising a ceiling nobody is reaching changes nothing today.
-  # It is here as headroom for when it is reached, not as a fix for anything
-  # anyone has seen.
+  # 18 MiB, measured again on 2026-12-18 and unchanged since this comment was
+  # last written. That is 1.8% of the 1 GiB default and 0.05% of the ceiling
+  # below. So nothing is being thrown out and nothing recompiles for want of
+  # room. Raising a ceiling nobody is reaching changes nothing today. It is
+  # here as headroom for when it is reached, not as a fix for anything anyone
+  # has seen.
   #
   # Here is what the symptom would look like, kept because it is specific
   # enough to be mistaken for something else: stutter in an area you have
@@ -767,7 +917,7 @@ in {
   # than better with MESA_SHADER_CACHE_DISABLE=1. That last part proves the
   # cache is being read but not kept.
   #
-  # 10G, against 587 GiB free on /, where ~/.cache lives. Do not confuse this
+  # 32G, against 641 GiB free on /, where ~/.cache lives. Do not confuse this
   # with Steam's own fossilize cache, in
   # ~/.local/share/Steam/steamapps/shadercache, 9.9 GiB here. This variable
   # does not control that one, and Steam manages it per game.
@@ -777,19 +927,18 @@ in {
   # nothing on this host. The two are not interchangeable here:
   #
   #   - home.sessionVariables only lands in hm-session-vars.sh, which
-  #     ~/.profile sources. SDDM starts the niri session without sourcing it.
-  #     __HM_SESS_VARS_SOURCED is missing from niri's own /proc/<pid>/environ,
-  #     while __NIXOS_SET_ENVIRONMENT_DONE, the system half that comes from
-  #     /etc/profile, is there. Measured, and that is why this line is not the
-  #     one the old comment named.
+  #     ~/.profile sources. A greeter starts the session without sourcing it.
+  #     __HM_SESS_VARS_SOURCED was missing from the old session's own
+  #     /proc/<pid>/environ, while __NIXOS_SET_ENVIRONMENT_DONE, the system
+  #     half that comes from /etc/profile, was there. Measured, and that is why
+  #     this line is not the one the old comment named.
   #   - systemd.user.sessionVariables lands in
   #     ~/.config/environment.d/10-home-manager.conf, which the systemd user
   #     manager reads. Every app this desktop launches is a scope under
-  #     user@1000.service: the Steam client was measured as
-  #     `app-niri-fuzzel-<pid>.scope`. So the game picks it up.
+  #     user@1000.service, so the game picks it up.
   #
   # Check it with `systemctl --user show-environment | grep MESA` after a fresh
   # login. That is the check, not the absence of a build error, because a value
   # nothing reads fails quietly.
-  systemd.user.sessionVariables.MESA_SHADER_CACHE_MAX_SIZE = "10G";
+  systemd.user.sessionVariables.MESA_SHADER_CACHE_MAX_SIZE = "32G";
 }
