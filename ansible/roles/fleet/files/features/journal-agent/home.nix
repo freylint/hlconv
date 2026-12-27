@@ -21,8 +21,9 @@
     text = ''
             set -euo pipefail
 
-            repo_dir="${repoDir}"
-            journal_dir="${journalDir}"
+            repo_dir="''${JOURNAL_AGENT_REPO_DIR:-${repoDir}}"
+            journal_dir="''${JOURNAL_AGENT_DIR:-${journalDir}}"
+            agy_bin="''${JOURNAL_AGENT_AGY_BIN:-agy}"
             journal_file="$journal_dir/journal.qmd"
 
             if [[ ! -d "$repo_dir" ]] || [[ ! -d "$journal_dir" ]]; then
@@ -183,8 +184,99 @@
       If you are blocked, unsure, or cannot verify the result, leave the item as [AI:O] under ## In-Progress and explain what blocked it."
             fi
 
+            log_file="$(mktemp)"
+            trap 'rm -f "$log_file"' EXIT
+
+            run_started="$(date '+%Y-%m-%d %H:%M:%S %Z')"
             cd "$repo_dir"
-            agy --mode auto --dangerously-skip-permissions --print-timeout 0s --print="$prompt"
+            agy_status=0
+            set +e
+            "$agy_bin" --mode auto --dangerously-skip-permissions --print-timeout 0s --print="$prompt" 2>&1 | tee "$log_file"
+            agy_status=''${PIPESTATUS[0]}
+            set -e
+            run_finished="$(date '+%Y-%m-%d %H:%M:%S %Z')"
+
+            # Append the run log as a fenced code block under ## Journal -> ### Execution Logs.
+            python3 - "$journal_file" "$log_file" "$run_started" "$run_finished" "$task_status" "$agy_status" "$top_task" <<'PY'
+      import pathlib
+      import re
+      import sys
+
+      journal_path = pathlib.Path(sys.argv[1])
+      raw_log = pathlib.Path(sys.argv[2]).read_text(encoding="utf-8", errors="replace")
+      run_started = sys.argv[3]
+      run_finished = sys.argv[4]
+      task_status = sys.argv[5]
+      agy_status = sys.argv[6]
+      raw_task = sys.argv[7]
+
+      normalized = raw_log.replace("\r\n", "\n").replace("\r", "\n")
+      cleaned_log = re.sub(r"\x1b\[[0-9;?]*[ -/]*[@-~]", "", normalized).strip("\n")
+      if not cleaned_log.strip():
+          cleaned_log = "(no output)"
+
+      clean_task_lines = [re.sub(r"^\d+:", "", line) for line in raw_task.splitlines()]
+      clean_task = "\n".join(clean_task_lines).strip()
+
+      header = f"[{run_started} -> {run_finished}] status={task_status} exit={agy_status}\nTask: {clean_task}\n\n"
+      block_content = header + cleaned_log
+
+      runs = [len(m.group(0)) for m in re.finditer(r"`+", block_content)]
+      fence = "`" * max(3, (max(runs) + 1) if runs else 3)
+      fenced = [f"{fence}text\n"] + [line + "\n" for line in block_content.splitlines()] + [f"{fence}\n"]
+
+      lines = journal_path.read_text(encoding="utf-8").splitlines(keepends=True)
+      lines = [line if line.endswith("\n") else line + "\n" for line in lines]
+
+      j_start = None
+      for idx, line in enumerate(lines):
+          if re.match(r"^## Journal(?:\s|$|\{)", line):
+              j_start = idx + 1
+              break
+
+      if j_start is None:
+          if lines and lines[-1].strip() != "":
+              lines.append("\n")
+          lines.append("## Journal\n")
+          j_start = len(lines)
+          j_end = len(lines)
+      else:
+          j_end = len(lines)
+          for idx in range(j_start, len(lines)):
+              if lines[idx].startswith("## "):
+                  j_end = idx
+                  break
+
+      logs_start = None
+      for idx in range(j_start, j_end):
+          if re.match(r"^### Execution Logs(?:\s|$|\{)", lines[idx]):
+              logs_start = idx + 1
+              break
+
+      if logs_start is not None:
+          insert_at = j_end
+          for idx in range(logs_start, j_end):
+              if lines[idx].startswith("### ") or lines[idx].startswith("## "):
+                  insert_at = idx
+                  break
+          while insert_at > logs_start and lines[insert_at - 1].strip() == "":
+              del lines[insert_at - 1]
+              insert_at -= 1
+          prefix = ["\n"]
+          suffix = ["\n"] if insert_at < len(lines) and lines[insert_at].strip() != "" else []
+          lines = lines[:insert_at] + prefix + fenced + suffix + lines[insert_at:]
+      else:
+          insert_at = j_end
+          while insert_at > j_start and lines[insert_at - 1].strip() == "":
+              del lines[insert_at - 1]
+              insert_at -= 1
+          prefix = ["\n"]
+          suffix = ["\n"] if insert_at < len(lines) and lines[insert_at].strip() != "" else []
+          section = ["### Execution Logs\n", "\n"] + fenced
+          lines = lines[:insert_at] + prefix + section + suffix + lines[insert_at:]
+
+      journal_path.write_text("".join(lines), encoding="utf-8")
+      PY
 
             if [[ -n "$(git -C "$journal_dir" status --porcelain)" ]]; then
               git -C "$journal_dir" add -A
@@ -195,6 +287,8 @@
               git -C "$journal_dir" pull --rebase origin "$branch"
               git -C "$journal_dir" push origin "$branch"
             fi
+
+            exit "$agy_status"
     '';
   };
 in {
@@ -205,6 +299,8 @@ in {
       Description = "Sync journal and run agy on the top [AI:O] or [AI:R] task";
       After = ["network-online.target"];
       Wants = ["network-online.target"];
+      # Keep an active run alive during home-manager switches.
+      X-RestartIfChanged = false;
     };
 
     Service = {
@@ -213,7 +309,7 @@ in {
       ExecStart = "${pkgs.systemd}/bin/systemd-inhibit --what=sleep --who=journal-agent --why=\"Running journal-agent task\" --mode=block ${lib.getExe journalAgentRun}";
       WorkingDirectory = repoDir;
       Environment = [
-        "PATH=%h/.nix-profile/bin:/etc/profiles/per-user/%u/bin:/run/current-system/sw/bin"
+        "PATH=/run/wrappers/bin:%h/.nix-profile/bin:/etc/profiles/per-user/%u/bin:/run/current-system/sw/bin"
       ];
       Nice = 10;
       IOSchedulingClass = "best-effort";
