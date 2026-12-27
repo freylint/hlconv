@@ -46,6 +46,14 @@
       value.source = "${ext}/share/vscode/extensions/${ext.vscodeExtUniqueId}";
     })
     extensions);
+
+  jsonFormat = pkgs.formats.json {};
+  json5 = pkgs.python3Packages.toPythonApplication pkgs.python3Packages.json5;
+
+  userSettings = {
+    # Hide the minimap to leave more width for code.
+    "editor.minimap.enabled" = false;
+  };
 in {
   # Both of these are unfree. allowUnfree is set in ../../systems/base.nix.
   home.packages = [
@@ -69,6 +77,20 @@ in {
         '';
       };
     };
+
+  # Merge declared settings into Antigravity IDE's writable settings.json so
+  # changes made in the UI still work.
+  home.activation.antigravityIdeSettings = lib.hm.dag.entryAfter ["linkGeneration"] (
+    lib.hm.generators.mkImpureConfigMerger {
+      inherit pkgs;
+      format = "json";
+      empty = "{}";
+      jqOperation = "$dynamic * $static";
+      path = "${config.xdg.configHome}/Antigravity IDE/User/settings.json";
+      staticSettings = jsonFormat.generate "antigravity-ide-settings.json" userSettings;
+      reader = "${lib.getExe json5} --as-json";
+    }
+  );
 
   # The terminal agent (`agy`) and shared MCP config (~/.gemini/config/mcp_config.json).
   programs.antigravity-cli = {
