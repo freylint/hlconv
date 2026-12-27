@@ -105,6 +105,13 @@
 - name: The docs role's plays
   ansible.builtin.include_tasks: graph/plays-docs.yml
 
+- name: The deadlock-modding role's operations
+  ansible.builtin.include_tasks: graph/operations.yml
+  vars:
+    op_role: deadlock-modding
+    op_import_forbidden: true
+    op_never_escape: true
+
 - name: Cross-references in the prose
   ansible.builtin.include_tasks: graph/refs.yml
 

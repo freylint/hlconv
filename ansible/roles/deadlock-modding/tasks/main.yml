@@ -1,0 +1,7 @@
+# No default operation. Enter this role by name with tasks_from: unpack, or run
+# ../../../deadlock-modding.yml.
+- name: This role is entered by operation
+  ansible.builtin.fail:
+    msg: >-
+      the deadlock-modding role has no default operation. Enter it by name with
+      tasks_from: (unpack, decompile, build, inject), or run ../../../deadlock-modding.yml, which does.

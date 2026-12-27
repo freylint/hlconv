@@ -1,0 +1,106 @@
+# Run the Deadlock modding pipeline (unpack, decompile, build, inject).
+# Each stage skips cleanly when Deadlock or deadlock-mod-manager is missing.
+#
+# This is separate from ./playbook.yml on purpose. That playbook deploys the
+# fleet and always runs the gate first. These plays only act on the local
+# checkout and local game/mod-manager state.
+#
+#   ansible-playbook deadlock-modding.yml
+#   ansible-playbook deadlock-modding.yml --check
+#   ansible-playbook deadlock-modding.yml \
+#     -e '{"deadlock_modding_args": ["-f", "panorama/images/heroes/"]}'
+#   ansible-playbook deadlock-modding.yml --tags decompile
+#   ansible-playbook deadlock-modding.yml --tags build
+#   ansible-playbook deadlock-modding.yml --tags inject
+#   ansible-doc -t role deadlock-modding
+---
+- name: Unpack Deadlock game files if installed
+  hosts: control
+  gather_facts: false
+  tags: [unpack]
+  tasks:
+    - name: Unpack
+      ansible.builtin.include_role:
+        name: deadlock-modding
+        tasks_from: unpack
+        apply:
+          tags: [unpack]
+
+- name: Decompile selected game assets into each mod folder
+  hosts: control
+  gather_facts: false
+  tags: [decompile]
+  vars:
+    deadlock_modding_decompile_targets:
+      - mod: vin_chevron
+        files:
+          - panorama/layout/hud_screen_effects_scope.vxml_c
+          - panorama/styles/hud_screen_effects_scope.vcss_c
+          - panorama/images/hud/crosshair/scope_common_psd.vtex_c
+          - panorama/layout/ability_hud_elements/element_circular_progress.vxml_c
+          - panorama/styles/ability_hud_elements/element_circular_progress.vcss_c
+      - mod: chevron_crosshair
+        files:
+          - panorama/styles/ability_hud_elements/element_gun.vcss_c
+      - mod: commend_party_disabler
+        files:
+          - panorama/styles/citadel_ui_commend_notification.vcss_c
+          - panorama/styles/commend_toast.vcss_c
+  tasks:
+    - name: Decompile mod
+      ansible.builtin.include_role:
+        name: deadlock-modding
+        tasks_from: decompile
+        apply:
+          tags: [decompile]
+      loop: "{{ deadlock_modding_decompile_targets }}"
+      loop_control:
+        loop_var: deadlock_modding_target
+        label: "{{ deadlock_modding_target.mod }}"
+      vars:
+        deadlock_modding_decompile_dest_dir: "ansible/roles/deadlock-modding/files/{{ deadlock_modding_target.mod }}"
+        deadlock_modding_decompile_files: "{{ deadlock_modding_target.files }}"
+
+- name: Build distributable mod VPKs
+  hosts: control
+  gather_facts: false
+  tags: [build]
+  vars:
+    deadlock_modding_mods:
+      - vin_chevron
+      - chevron_crosshair
+      - commend_party_disabler
+  tasks:
+    - name: Build mod
+      ansible.builtin.include_role:
+        name: deadlock-modding
+        tasks_from: build
+        apply:
+          tags: [build]
+      loop: "{{ deadlock_modding_mods }}"
+      loop_control:
+        loop_var: deadlock_modding_mod
+      vars:
+        deadlock_modding_build_mod: "{{ deadlock_modding_mod }}"
+
+- name: Install and enable built mods in deadlock-mod-manager
+  hosts: control
+  gather_facts: false
+  tags: [inject]
+  vars:
+    deadlock_modding_mods:
+      - vin_chevron
+      - chevron_crosshair
+      - commend_party_disabler
+  tasks:
+    - name: Inject mod
+      ansible.builtin.include_role:
+        name: deadlock-modding
+        tasks_from: inject
+        apply:
+          tags: [inject]
+      loop: "{{ deadlock_modding_mods }}"
+      loop_control:
+        loop_var: deadlock_modding_mod
+      vars:
+        deadlock_modding_inject_mod: "{{ deadlock_modding_mod }}"

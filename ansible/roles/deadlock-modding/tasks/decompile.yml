@@ -1,0 +1,175 @@
+# Decompile selected Source 2 files from files/gameassets directly into a mod
+# folder while keeping the folder structure. Skips cleanly when the source
+# folder is missing, and never overwrites existing files that differ from the
+# decompiled result.
+- name: Resolve decompile paths
+  ansible.builtin.set_fact:
+    deadlock_modding_resolved_decompile_src: >-
+      {{ deadlock_modding_decompile_source_dir
+         if deadlock_modding_decompile_source_dir.startswith('/')
+         else ((repo_dir | realpath) ~ '/' ~ deadlock_modding_decompile_source_dir) }}
+    deadlock_modding_resolved_decompile_dest: >-
+      {{ deadlock_modding_decompile_dest_dir
+         if deadlock_modding_decompile_dest_dir.startswith('/')
+         else ((repo_dir | realpath) ~ '/' ~ deadlock_modding_decompile_dest_dir) }}
+
+- name: Check if source folder exists
+  ansible.builtin.stat:
+    path: "{{ deadlock_modding_resolved_decompile_src }}"
+  register: deadlock_modding_decompile_src_stat
+
+- name: Skip when source folder does not exist
+  ansible.builtin.debug:
+    msg: >-
+      Source folder was not found at
+      {{ deadlock_modding_resolved_decompile_src }}; skipping decompile.
+  when: not deadlock_modding_decompile_src_stat.stat.exists
+
+- name: Decompile files from source folder
+  when: deadlock_modding_decompile_src_stat.stat.exists
+  block:
+    - name: Is Source2Viewer-CLI on PATH?
+      ansible.builtin.shell:
+        cmd: command -v Source2Viewer-CLI || true
+      register: deadlock_modding_decompile_s2v
+      changed_when: false
+      check_mode: false
+
+    - name: Source2Viewer-CLI is required to decompile files
+      ansible.builtin.assert:
+        that: deadlock_modding_decompile_s2v.stdout | length > 0
+        fail_msg: >-
+          Source2Viewer-CLI is not on PATH. Enable the deadlock-modding feature
+          for this account or run from a shell that has Source2Viewer-CLI.
+        success_msg: "decompiling through {{ deadlock_modding_decompile_s2v.stdout | trim }}"
+
+    - name: Check that every source file exists
+      ansible.builtin.stat:
+        path: "{{ deadlock_modding_resolved_decompile_src }}/{{ item }}"
+      loop: "{{ deadlock_modding_decompile_files }}"
+      register: deadlock_modding_decompile_src_files
+
+    - name: All source files must exist in gameassets
+      ansible.builtin.assert:
+        that: item.stat.exists
+        fail_msg: >-
+          Missing source file {{ deadlock_modding_resolved_decompile_src }}/{{ item.item }}.
+          Run the unpack operation first.
+        quiet: true
+      loop: "{{ deadlock_modding_decompile_src_files.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+
+    - name: Report dry run in check mode
+      ansible.builtin.debug:
+        msg: >-
+          dry run: skipped decompiling
+          {{ deadlock_modding_decompile_files | length }} file(s) from
+          {{ deadlock_modding_resolved_decompile_src }} into
+          {{ deadlock_modding_resolved_decompile_dest }}
+      when: ansible_check_mode
+
+    - name: Run Source2Viewer-CLI and copy decompiled outputs safely
+      when: not ansible_check_mode
+      block:
+        - name: Create temporary staging directory for decompiled output
+          ansible.builtin.tempfile:
+            state: directory
+            prefix: deadlock-decompile-
+          register: deadlock_modding_decompile_tmp
+          changed_when: false
+
+        - name: Create parent folders in staging directory
+          ansible.builtin.file:
+            path: "{{ deadlock_modding_decompile_tmp.path }}/{{ item | dirname }}"
+            state: directory
+            mode: "0755"
+          loop: "{{ deadlock_modding_decompile_files }}"
+          changed_when: false
+
+        - name: Decompile selected source files with Source2Viewer-CLI
+          ansible.builtin.command:
+            argv:
+              - Source2Viewer-CLI
+              - -i
+              - "{{ deadlock_modding_resolved_decompile_src }}/{{ item }}"
+              - -d
+              - -o
+              - "{{ deadlock_modding_decompile_tmp.path }}/{{ item | dirname }}"
+          loop: "{{ deadlock_modding_decompile_files }}"
+          register: deadlock_modding_decompile_run
+          changed_when: false
+
+        - name: Find decompiled files in staging directory
+          ansible.builtin.find:
+            paths: "{{ deadlock_modding_decompile_tmp.path }}"
+            file_type: file
+            recurse: true
+            get_checksum: true
+            checksum_algorithm: sha256
+          register: deadlock_modding_decompile_found
+
+        - name: Check destination files for local changes
+          ansible.builtin.stat:
+            path: "{{ deadlock_modding_resolved_decompile_dest }}/{{ item.path | relpath(deadlock_modding_decompile_tmp.path) }}"
+            checksum_algorithm: sha256
+          loop: "{{ deadlock_modding_decompile_found.files }}"
+          loop_control:
+            label: "{{ item.path | relpath(deadlock_modding_decompile_tmp.path) }}"
+          register: deadlock_modding_decompile_dest_stats
+
+        - name: Separate new files from locally modified files
+          ansible.builtin.set_fact:
+            deadlock_modding_decompile_to_copy: >-
+              {%- set out = [] -%}
+              {%- for r in deadlock_modding_decompile_dest_stats.results -%}
+              {%- if not r.stat.exists -%}
+              {%- set _ = out.append({
+                    'src': r.item.path,
+                    'rel': r.item.path | relpath(deadlock_modding_decompile_tmp.path)
+                  }) -%}
+              {%- endif -%}
+              {%- endfor -%}
+              {{ out }}
+            deadlock_modding_decompile_diverged: >-
+              {%- set out = [] -%}
+              {%- for r in deadlock_modding_decompile_dest_stats.results -%}
+              {%- if r.stat.exists and (r.stat.checksum | default('')) != r.item.checksum -%}
+              {%- set _ = out.append(r.item.path | relpath(deadlock_modding_decompile_tmp.path)) -%}
+              {%- endif -%}
+              {%- endfor -%}
+              {{ out | sort }}
+
+        - name: Create parent folders for new decompiled files
+          ansible.builtin.file:
+            path: "{{ (deadlock_modding_resolved_decompile_dest ~ '/' ~ item.rel) | dirname }}"
+            state: directory
+            mode: "0755"
+          loop: "{{ deadlock_modding_decompile_to_copy }}"
+          loop_control:
+            label: "{{ item.rel }}"
+
+        - name: Copy new decompiled files into destination directory
+          ansible.builtin.copy:
+            src: "{{ item.src }}"
+            dest: "{{ deadlock_modding_resolved_decompile_dest }}/{{ item.rel }}"
+            remote_src: true
+            force: false
+            mode: "0644"
+          loop: "{{ deadlock_modding_decompile_to_copy }}"
+          loop_control:
+            label: "{{ item.rel }}"
+
+        - name: Report locally modified files kept untouched
+          ansible.builtin.debug:
+            msg: >-
+              Kept locally modified file(s) without overwriting:
+              {{ deadlock_modding_decompile_diverged }}
+          when: deadlock_modding_decompile_diverged | length > 0
+      always:
+        - name: Remove temporary staging directory
+          ansible.builtin.file:
+            path: "{{ deadlock_modding_decompile_tmp.path }}"
+            state: absent
+          when: deadlock_modding_decompile_tmp.path is defined
+          changed_when: false

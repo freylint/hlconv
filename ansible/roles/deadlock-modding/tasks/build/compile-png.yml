@@ -1,0 +1,170 @@
+# Compile modified PNG textures into BGRA8888 .vtex_c resources.
+- name: Read stock VTEX metadata
+  ansible.builtin.command:
+    argv:
+      - Source2Viewer-CLI
+      - -i
+      - "{{ item.base }}"
+      - -b
+      - DATA
+  loop: "{{ deadlock_modding_build_png }}"
+  loop_control:
+    label: "{{ item.rel }}"
+  register: deadlock_modding_png_meta
+  changed_when: false
+
+- name: Read edited PNG dimensions
+  ansible.builtin.command:
+    argv:
+      - magick
+      - identify
+      - -format
+      - "%w %h"
+      - "{{ item.edited }}"
+  loop: "{{ deadlock_modding_build_png }}"
+  loop_control:
+    label: "{{ item.rel }}"
+  register: deadlock_modding_png_dims
+  changed_when: false
+
+- name: Check stock VTEX file sizes
+  ansible.builtin.stat:
+    path: "{{ item.base }}"
+  loop: "{{ deadlock_modding_build_png }}"
+  loop_control:
+    label: "{{ item.rel }}"
+  register: deadlock_modding_png_base_stat
+
+- name: Parse VTEX metadata and dimensions
+  ansible.builtin.set_fact:
+    deadlock_modding_png_specs: >-
+      {%- set out = [] -%}
+      {%- for idx in range(deadlock_modding_build_png | length) -%}
+      {%- set item = deadlock_modding_build_png[idx] -%}
+      {%- set meta = deadlock_modding_png_meta.results[idx].stdout -%}
+      {%- set dims = deadlock_modding_png_dims.results[idx].stdout | trim | split -%}
+      {%- set base_size = deadlock_modding_png_base_stat.results[idx].stat.size | int -%}
+      {%- set width = (meta | regex_findall('Width\s*=\s*(\d+)') | first | default('0', true)) | int -%}
+      {%- set height = (meta | regex_findall('Height\s*=\s*(\d+)') | first | default('0', true)) | int -%}
+      {%- set mips = (meta | regex_findall('NumMipLevels\s*=\s*(\d+)') | first | default('0', true)) | int -%}
+      {%- set fmt = (meta | regex_findall('Format\s*=\s*\d+\s*\(([^)]+)\)') | first | default('', true)) -%}
+      {%- set pixel_bytes = width * height * 4 -%}
+      {%- set header_size = base_size - pixel_bytes -%}
+      {%- set vtex_rel = item.rel | regex_replace('\.png$', '.vtex_c') -%}
+      {%- set _ = out.append({
+            'rel': item.rel,
+            'edited': item.edited,
+            'base': item.base,
+            'vtex_rel': vtex_rel,
+            'out': deadlock_modding_build_tmp.path ~ '/stage/panorama/' ~ vtex_rel,
+            'bgra': deadlock_modding_build_tmp.path ~ '/pixels_' ~ (idx | string) ~ '.bgra',
+            'width': width,
+            'height': height,
+            'mips': mips,
+            'fmt': fmt,
+            'dims': dims | map('int') | list,
+            'pixel_bytes': pixel_bytes,
+            'header_size': header_size
+          }) -%}
+      {%- endfor -%}
+      {{ out }}
+
+- name: Verify VTEX format, mip count, and dimensions
+  ansible.builtin.assert:
+    that:
+      - item.width > 0
+      - item.height > 0
+      - item.fmt == 'VTEX_FORMAT_BGRA8888'
+      - item.mips == 1
+      - item.dims == [item.width, item.height]
+      - item.header_size > 0
+    fail_msg: >-
+      Cannot build panorama/{{ item.rel }}: format={{ item.fmt }}, mips={{ item.mips }},
+      dims={{ item.dims | join('x') }}, expected={{ item.width }}x{{ item.height }},
+      header_size={{ item.header_size }}
+    quiet: true
+  loop: "{{ deadlock_modding_png_specs }}"
+  loop_control:
+    label: "{{ item.rel }}"
+
+- name: Convert PNG textures to raw BGRA pixels
+  ansible.builtin.command:
+    argv:
+      - magick
+      - "{{ item.edited }}"
+      - -alpha
+      - "on"
+      - -depth
+      - "8"
+      - -define
+      - stream:storage-type=char
+      - "bgra:{{ item.bgra }}"
+  loop: "{{ deadlock_modding_png_specs }}"
+  loop_control:
+    label: "{{ item.rel }}"
+  changed_when: false
+
+- name: Check BGRA pixel byte counts
+  ansible.builtin.stat:
+    path: "{{ item.bgra }}"
+  loop: "{{ deadlock_modding_png_specs }}"
+  loop_control:
+    label: "{{ item.rel }}"
+  register: deadlock_modding_png_bgra_stat
+
+- name: Verify BGRA pixel byte counts match expected texture size
+  ansible.builtin.assert:
+    that: item.stat.size == item.item.pixel_bytes
+    fail_msg: >-
+      panorama/{{ item.item.rel }}: BGRA byte count {{ item.stat.size }} != {{ item.item.pixel_bytes }}
+    quiet: true
+  loop: "{{ deadlock_modding_png_bgra_stat.results }}"
+  loop_control:
+    label: "{{ item.item.rel }}"
+
+- name: Create parent folders for compiled VTEX textures
+  ansible.builtin.file:
+    path: "{{ item.out | dirname }}"
+    state: directory
+    mode: "0755"
+  loop: "{{ deadlock_modding_png_specs }}"
+  loop_control:
+    label: "{{ item.rel }}"
+  changed_when: false
+
+- name: Write compiled VTEX textures
+  ansible.builtin.command:
+    argv:
+      - bash
+      - -c
+      - '{ head -c "$1" "$2" && cat "$3"; } > "$4"'
+      - _
+      - "{{ item.header_size }}"
+      - "{{ item.base }}"
+      - "{{ item.bgra }}"
+      - "{{ item.out }}"
+  loop: "{{ deadlock_modding_png_specs }}"
+  loop_control:
+    label: "{{ item.rel }}"
+  changed_when: true
+
+- name: Validate compiled VTEX textures
+  ansible.builtin.command:
+    argv:
+      - Source2Viewer-CLI
+      - -i
+      - "{{ item.out }}"
+      - -b
+      - DATA
+  loop: "{{ deadlock_modding_png_specs }}"
+  loop_control:
+    label: "{{ item.rel }}"
+  changed_when: false
+
+- name: Record compiled PNG outputs
+  ansible.builtin.set_fact:
+    deadlock_modding_build_outputs: >-
+      {{ deadlock_modding_build_outputs + ['panorama/' ~ item.vtex_rel] }}
+  loop: "{{ deadlock_modding_png_specs }}"
+  loop_control:
+    label: "{{ item.rel }}"

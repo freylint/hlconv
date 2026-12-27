@@ -1,0 +1,95 @@
+# Compile modified or new SVG files into .vsvg_c resources.
+- name: Read edited SVG files
+  ansible.builtin.slurp:
+    src: "{{ item.edited }}"
+  loop: "{{ deadlock_modding_build_svgs }}"
+  loop_control:
+    label: "{{ item.rel }}"
+  register: deadlock_modding_svg_edited
+
+- name: Read stock VSVG baselines
+  ansible.builtin.slurp:
+    src: "{{ item.base }}"
+  loop: "{{ deadlock_modding_build_svgs }}"
+  loop_control:
+    label: "{{ item.rel }}"
+  when: item.base | length > 0
+  register: deadlock_modding_svg_base
+
+- name: Build compiled VSVG payloads
+  ansible.builtin.set_fact:
+    deadlock_modding_svg_builds: >-
+      {%- set out = [] -%}
+      {%- for idx in range(deadlock_modding_build_svgs | length) -%}
+      {%- set item = deadlock_modding_build_svgs[idx] -%}
+      {%- set vsvg_rel = item.rel | regex_replace('\.svg$', '.vsvg_c') -%}
+      {%- set data_blk = deadlock_modding_svg_edited.results[idx].content | vrf_data_block -%}
+      {%- if item.base | length > 0 -%}
+      {%- set parsed = deadlock_modding_svg_base.results[idx].content | vrf_parse_blocks -%}
+      {%- set hdr_ver = parsed.hdr_ver -%}
+      {%- set ver = parsed.ver -%}
+      {%- if 'RED2' in parsed.blocks -%}
+      {%- set meta_blk = ['RED2', parsed.blocks['RED2']] -%}
+      {%- elif 'REDI' in parsed.blocks -%}
+      {%- set meta_blk = ['REDI', parsed.blocks['REDI']] -%}
+      {%- else -%}
+      {%- set meta_blk = ['REDI', '' | vrf_default_vsvg_redi] -%}
+      {%- endif -%}
+      {%- else -%}
+      {%- set hdr_ver = 12 -%}
+      {%- set ver = 2 -%}
+      {%- set meta_blk = ['REDI', '' | vrf_default_vsvg_redi] -%}
+      {%- endif -%}
+      {%- set _ = out.append({
+            'rel': item.rel,
+            'vsvg_rel': vsvg_rel,
+            'out': deadlock_modding_build_tmp.path ~ '/stage/panorama/' ~ vsvg_rel,
+            'b64': [meta_blk, ['DATA', data_blk]] | vrf_build_resource(hdr_ver, ver)
+          }) -%}
+      {%- endfor -%}
+      {{ out }}
+
+- name: Create parent folders for compiled SVG resources
+  ansible.builtin.file:
+    path: "{{ item.out | dirname }}"
+    state: directory
+    mode: "0755"
+  loop: "{{ deadlock_modding_svg_builds }}"
+  loop_control:
+    label: "{{ item.rel }}"
+  changed_when: false
+
+- name: Write compiled SVG resources
+  ansible.builtin.command:
+    argv:
+      - bash
+      - -c
+      - 'base64 -d > "$1"'
+      - _
+      - "{{ item.out }}"
+    stdin: "{{ item.b64 }}"
+  loop: "{{ deadlock_modding_svg_builds }}"
+  loop_control:
+    label: "{{ item.rel }}"
+  changed_when: true
+
+- name: Validate compiled SVG resources
+  ansible.builtin.command:
+    argv:
+      - Source2Viewer-CLI
+      - -i
+      - "{{ item.out }}"
+      - -b
+      - DATA
+  loop: "{{ deadlock_modding_svg_builds }}"
+  loop_control:
+    label: "{{ item.rel }}"
+  changed_when: false
+
+- name: Record compiled SVG outputs
+  ansible.builtin.set_fact:
+    deadlock_modding_build_outputs: >-
+      {{ deadlock_modding_build_outputs + ['panorama/' ~ item.vsvg_rel] }}
+  loop: "{{ deadlock_modding_svg_builds }}"
+  loop_control:
+    label: "{{ item.rel }}"

@@ -26,6 +26,13 @@
   # The COSMIC greeter is not enabled. tuigreet is the greeter, on purpose.
   services.desktopManager.cosmic.enable = true;
 
+  # The keep-awake applet. It adds a coffee-cup button that stops the screen
+  # from going idle or locking while it is on. The package only makes the
+  # applet available. Putting it on the panel is done in COSMIC Settings,
+  # under Desktop, then Panel, then Configure panel applets. That choice is
+  # kept per account, so it is not set in this file.
+  environment.systemPackages = [pkgs.cosmic-ext-applet-caffeine];
+
   # greetd, with tuigreet as the greeter.
   #
   # tuigreet draws in a terminal on a VT. A graphical greeter needs a

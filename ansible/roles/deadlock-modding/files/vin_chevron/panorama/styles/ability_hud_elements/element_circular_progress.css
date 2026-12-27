@@ -1,0 +1,74 @@
+/* Prettified by Source 2 Viewer 21.2.0.0 - https://valveresourceformat.github.io */
+
+.ability_element_progress
+{
+	height: fit-children;
+	width: 100%;
+	vertical-align: center;
+	horizontal-align: center;
+}
+
+#ability_icon
+{
+	width: 30px;
+	height: 30px;
+	opacity: 0.8;
+	img-shadow: 0px 0px 10px #00000030;
+	align: center top;
+	margin-top: 155px;
+	visibility: collapse;
+}
+
+#circular_progress_container
+{
+	clip: none;
+	width: 48px;
+	height: 48px;
+	vertical-align: center;
+	horizontal-align: center;
+}
+
+#circular_progress_backer
+{
+	width: 100%;
+	height: 50%;
+	vertical-align: bottom;
+	horizontal-align: center;
+	background-image: url("s2r://panorama/images/hud/crosshair/circular_progress_arrow.vsvg");
+	background-size: 100% 100%;
+	background-repeat: no-repeat;
+	wash-color: #ffffff;
+	opacity: 0.25;
+	visibility: collapse;
+}
+
+#circular_progress
+{
+	width: 100%;
+	height: 50%;
+	vertical-align: bottom;
+	horizontal-align: center;
+	background-image: url("s2r://panorama/images/hud/crosshair/circular_progress_arrow.vsvg");
+	background-size: 100% 100%;
+	background-repeat: no-repeat;
+	wash-color: #92CD38;
+	visibility: collapse;
+}
+
+.medium #circular_progress_container
+{
+	width: sizeMedium;
+	height: sizeMedium;
+}
+
+.small #circular_progress_container
+{
+	width: sizeSmall;
+	height: sizeSmall;
+}
+
+.active #circular_progress,.active #circular_progress_backer
+{
+	visibility: visible;
+}
+

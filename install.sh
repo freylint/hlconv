@@ -13,8 +13,10 @@
 # comment said `nixos-facter` for a while after that package was dropped from
 # the flake, BECAUSE NOTHING READS A COMMENT.
 #
-# Usage: ./install.sh [d [deploy args...]] [--nix-yes] [--no-nix] [-- <command> [args...]]
-#   d          deploy THIS machine now, with the switch confirmation skipped
+# Usage: ./install.sh [d [deploy args...] | m|modding [modding args...] | t|task [systemctl args...]] [--nix-yes] [--no-nix] [-- <command> [args...]]
+#   d            deploy THIS machine now, with the switch confirmation skipped
+#   m, modding   run Deadlock modding (unpack, decompile, build, inject)
+#   t, task      start the journal-agent systemd user service now
 #   --nix-yes  install Nix without the confirmation prompt
 #   --no-nix   never install Nix; fail if it is missing
 #   -h         this help
@@ -24,10 +26,13 @@
 # and waits. Updating this machine means typing `deploy`. Anything fleet-wide
 # means typing `fleet`.
 #
-# `d` IS THE ONE EXCEPTION, and that is the whole point of it. Instead of a
-# shell, it runs the deploy and skips the confirmation. So it activates a new
-# system generation on this machine with nothing else asked. It is the
-# hands-off version of what the shell's `deploy` alias does by hand.
+# `d`, `m` (`modding`), and `t` (`task`) are the exceptions. `d` runs the deploy
+# and skips the confirmation. So it activates a new system generation on this
+# machine with nothing else asked. It is the hands-off version of what the
+# shell's `deploy` alias does by hand. `m` / `modding` runs the Deadlock
+# modding playbook inside the dev shell. `t` / `task` starts the
+# `journal-agent` systemd user service right away instead of waiting for
+# `journal-agent.timer`.
 #
 # For what any of this is, start at ./README.md. This script sits at the top of
 # the repo, above the flake it opens.
@@ -123,16 +128,26 @@ usage() {
 
 # Only the long options above belong to us. `--` ends them, and everything
 # after it is the command to run in the shell.
-assume_yes=0 no_install=0 deploy=0
+assume_yes=0 no_install=0 deploy=0 modding=0 task=0
 while [[ $# -gt 0 ]]; do
   case $1 in
-    # This is a subcommand, not a flag, and the only one. It replaces the
-    # shell instead of setting it up. Everything after it is handed to
-    # ansible-playbook, so this breaks the loop the way `--` does.
+    # These are subcommands, not flags. They replace the shell instead of
+    # setting it up. Everything after them is handed to the command they run,
+    # so they break the loop the way `--` does.
     # `./install.sh d -e cicd_deploy_check=true` is a dry run, and the
     # no-confirmation setting below is still passed.
     d)
       deploy=1
+      shift
+      break
+      ;;
+    m | modding)
+      modding=1
+      shift
+      break
+      ;;
+    t | task)
+      task=1
       shift
       break
       ;;
@@ -152,6 +167,31 @@ while [[ $# -gt 0 ]]; do
     *) break ;;
   esac
 done
+
+# `t` / `task` talks straight to the host's systemd user manager, so it does
+# not need Nix or the dev shell.
+if ((task)); then
+  command -v systemctl >/dev/null \
+    || die "systemctl is required to run journal-agent"
+  systemctl --user cat journal-agent.service >/dev/null 2>&1 \
+    || die "journal-agent.service is not installed for this user (run ./install.sh d first)"
+  start_args=(--no-block)
+  for arg in "$@"; do
+    [[ $arg == --wait ]] && start_args=()
+  done
+  state=$(systemctl --user show -p ActiveState --value journal-agent.service)
+  if ((${#start_args[@]})) && [[ $state == activating || $state == active ]]; then
+    log "journal-agent.service is already running (state: $state)"
+    log "Follow logs: journalctl --user -u journal-agent.service -f"
+    exit 0
+  fi
+  log "Starting journal-agent.service"
+  systemctl --user start "${start_args[@]}" "$@" journal-agent.service
+  if ((${#start_args[@]})); then
+    log "Follow logs: journalctl --user -u journal-agent.service -f"
+  fi
+  exit 0
+fi
 
 # Both of these are tracked, so a checkout has them. flake.nix used to be
 # generated, which meant a fresh checkout had none and this script carried a
@@ -242,6 +282,17 @@ if ((deploy)); then
   exec nix "${NIX_FLAGS[@]}" develop "path:$FLAKE_DIR" -c bash -c \
     'cd "$1"/ansible && shift && exec ansible-playbook cicd.yml --tags deploy \
        -e cicd_deploy_check=false -e cicd_deploy_confirm=false "$@"' \
+    bash "$REPO_DIR" "$@"
+fi
+
+if ((modding)); then
+  [[ -f $REPO_DIR/ansible/deadlock-modding.yml ]] \
+    || die "no ansible/deadlock-modding.yml in $REPO_DIR, so there is no modding play to run"
+  log "Running Deadlock modding pipeline (unpack, decompile, build, inject)"
+  # cd first: ansible.cfg's `inventory` is relative to its own directory.
+  exec nix "${NIX_FLAGS[@]}" develop "path:$FLAKE_DIR" -c bash -c \
+    'cd "$1"/ansible && shift && exec ansible-playbook deadlock-modding.yml \
+       -e deadlock_modding_inject_stop_dmm=true "$@"' \
     bash "$REPO_DIR" "$@"
 fi
 

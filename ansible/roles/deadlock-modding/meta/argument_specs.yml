@@ -1,0 +1,141 @@
+# One entry point per operation, plus `main`, with every option typed and
+# described so `ansible-doc -t role deadlock-modding` works cleanly.
+---
+argument_specs:
+  main:
+    short_description: No default operation -- this role is entered by name
+    options: {}
+
+  unpack:
+    short_description: Unpack Deadlock VPK files into roles/deadlock-modding if installed
+    options:
+      deadlock_modding_game_dir:
+        type: str
+        required: false
+        default: ""
+        description: >-
+          Path to the user's manually installed Deadlock folder. When empty,
+          uses ~/.local/share/Steam/steamapps/common/Deadlock. If
+          game/citadel/pak01_dir.vpk is missing under this folder, unpacking is
+          skipped with no error.
+      deadlock_modding_output_dir:
+        type: str
+        required: false
+        default: ansible/roles/deadlock-modding/files/gameassets
+        description: >-
+          Folder where unpacked files are written. Relative paths resolve from
+          the repository root. The default folder sits inside
+          roles/deadlock-modding and is ignored by git.
+      deadlock_modding_decompile:
+        type: bool
+        required: false
+        default: false
+        description: >-
+          Pass -d to Source2Viewer-CLI so supported compiled files are
+          decompiled while unpacking. False unpacks raw files from the VPK.
+      deadlock_modding_args:
+        type: list
+        elements: str
+        required: false
+        default: []
+        description: >-
+          Extra arguments passed to Source2Viewer-CLI after -i, --vpk_cache,
+          and -o. Use this for filters such as ["-f", "panorama/images/heroes/"]
+          or ["-e", "vmdl_c"].
+
+  decompile:
+    short_description: Decompile selected unpacked game assets into a mod folder
+    options:
+      deadlock_modding_decompile_source_dir:
+        type: str
+        required: false
+        default: ansible/roles/deadlock-modding/files/gameassets
+        description: >-
+          Folder holding unpacked Deadlock game files. Relative paths resolve
+          from the repository root. If missing, decompile skips with no error.
+      deadlock_modding_decompile_dest_dir:
+        type: str
+        required: false
+        default: ansible/roles/deadlock-modding/files/vin_chevron
+        description: >-
+          Mod folder where decompiled files are written with the same subfolder
+          layout. Relative paths resolve from the repository root.
+      deadlock_modding_decompile_files:
+        type: list
+        elements: str
+        required: false
+        default:
+          - panorama/layout/hud_screen_effects_scope.vxml_c
+          - panorama/styles/hud_screen_effects_scope.vcss_c
+          - panorama/images/hud/crosshair/scope_common_psd.vtex_c
+          - panorama/layout/ability_hud_elements/element_circular_progress.vxml_c
+          - panorama/styles/ability_hud_elements/element_circular_progress.vcss_c
+        description: >-
+          Relative paths under deadlock_modding_decompile_source_dir to
+          decompile into the mod folder. Defaults to Vindicta's scope and
+          Assassinate charge circle files.
+
+  build:
+    short_description: Build modified decompiled files into a distributable VPK under ./build
+    options:
+      deadlock_modding_build_mod:
+        type: str
+        required: false
+        default: vin_chevron
+        description: >-
+          Mod folder name under ansible/roles/deadlock-modding/files/ and
+          under ./build/. Defaults to vin_chevron.
+      deadlock_modding_build_gameassets_dir:
+        type: str
+        required: false
+        default: ansible/roles/deadlock-modding/files/gameassets
+        description: >-
+          Folder holding unpacked Deadlock game files used as baselines.
+          Relative paths resolve from the repository root.
+      deadlock_modding_build_pak_name:
+        type: str
+        required: false
+        default: pak01_dir.vpk
+        description: >-
+          Output VPK filename written inside ./build/<mod>/. Defaults to
+          pak01_dir.vpk.
+
+  inject:
+    short_description: Install and enable a built mod VPK in deadlock-mod-manager
+    options:
+      deadlock_modding_inject_mod:
+        type: str
+        required: false
+        default: vin_chevron
+        description: >-
+          Mod folder name under ./build/ to install and enable in
+          deadlock-mod-manager as local-<mod>. Defaults to vin_chevron.
+      deadlock_modding_inject_pak_name:
+        type: str
+        required: false
+        default: pak01_dir.vpk
+        description: >-
+          Built VPK filename inside ./build/<mod>/. Defaults to pak01_dir.vpk.
+      deadlock_modding_inject_game_dir:
+        type: str
+        required: false
+        default: ""
+        description: >-
+          Path to the user's Deadlock folder. When empty, uses
+          ~/.local/share/Steam/steamapps/common/Deadlock.
+      deadlock_modding_inject_dmm_dir:
+        type: str
+        required: false
+        default: ""
+        description: >-
+          Path to deadlock-mod-manager's data folder. When empty, uses
+          ~/.local/share/dev.stormix.deadlock-mod-manager.
+      deadlock_modding_inject_stop_dmm:
+        type: bool
+        required: false
+        default: false
+        description: >-
+          Stop a running deadlock-mod-manager process before editing
+          state.json. Rerunning inject on an already installed and enabled mod
+          updates the VPK in place while deadlock-mod-manager is running; false
+          only fails when state.json must be changed while it is open.

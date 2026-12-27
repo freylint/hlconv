@@ -59,6 +59,7 @@
     "app-code@*.service"
     "app-firefox@*.service"
     "dbus-*-org.freedesktop.Notifications@0.service"
+    "journal-agent.service"
     "openclaw.service"
   ];
 

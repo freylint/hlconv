@@ -1,0 +1,27 @@
+# Pack staged assets into a VPK and verify its checksums.
+- name: Pack staged assets into distributable VPK
+  ansible.builtin.command:
+    argv:
+      - vpkeditcli
+      - --no-progress
+      - -s
+      - -o
+      - "{{ deadlock_modding_resolved_build_output_file }}"
+      - "{{ deadlock_modding_build_tmp.path }}/stage"
+  changed_when: true
+
+- name: Verify packed VPK checksums
+  ansible.builtin.command:
+    argv:
+      - vpkeditcli
+      - --verify-checksums
+      - all
+      - "{{ deadlock_modding_resolved_build_output_file }}"
+  changed_when: false
+
+- name: Report build output
+  ansible.builtin.debug:
+    msg: >-
+      BUILT {{ deadlock_modding_resolved_build_output_file }}
+      ({{ deadlock_modding_build_outputs | length }} file(s):
+      {{ deadlock_modding_build_outputs | sort | join(', ') }})

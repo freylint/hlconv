@@ -1,0 +1,3 @@
+# Ansible role metadata. Nix and graph settings live in ./nix.yml because
+# Ansible refuses unknown top-level keys in this file.
+dependencies: []

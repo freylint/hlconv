@@ -1,0 +1,107 @@
+# Compile modified CSS files into .vcss_c resources.
+- name: Read edited CSS files
+  ansible.builtin.slurp:
+    src: "{{ item.edited }}"
+  loop: "{{ deadlock_modding_build_css }}"
+  loop_control:
+    label: "{{ item.rel }}"
+  register: deadlock_modding_css_edited
+
+- name: Read stock VCSS baselines
+  ansible.builtin.slurp:
+    src: "{{ item.base }}"
+  loop: "{{ deadlock_modding_build_css }}"
+  loop_control:
+    label: "{{ item.rel }}"
+  register: deadlock_modding_css_base
+
+- name: Parse stock VCSS blocks
+  ansible.builtin.set_fact:
+    deadlock_modding_css_parsed: >-
+      {%- set out = [] -%}
+      {%- for idx in range(deadlock_modding_build_css | length) -%}
+      {%- set item = deadlock_modding_build_css[idx] -%}
+      {%- set vcss_rel = item.rel | regex_replace('\.css$', '.vcss_c') -%}
+      {%- set _ = out.append({
+            'rel': item.rel,
+            'vcss_rel': vcss_rel,
+            'edited_b64': deadlock_modding_css_edited.results[idx].content,
+            'parsed': deadlock_modding_css_base.results[idx].content | vrf_parse_blocks
+          }) -%}
+      {%- endfor -%}
+      {{ out }}
+
+- name: Stock VCSS baselines must contain RED2
+  ansible.builtin.assert:
+    that: "'RED2' in item.parsed.blocks"
+    fail_msg: "panorama/{{ item.rel }} (missing RED2 in {{ item.vcss_rel }})"
+    quiet: true
+  loop: "{{ deadlock_modding_css_parsed }}"
+  loop_control:
+    label: "{{ item.rel }}"
+
+- name: Build compiled VCSS payloads
+  ansible.builtin.set_fact:
+    deadlock_modding_css_builds: >-
+      {%- set out = [] -%}
+      {%- for item in deadlock_modding_css_parsed -%}
+      {%- set data_blk = item.edited_b64 | vrf_data_block -%}
+      {%- set blks = [] -%}
+      {%- if 'RERL' in item.parsed.blocks -%}
+      {%- set _ = blks.append(['RERL', item.parsed.blocks['RERL']]) -%}
+      {%- endif -%}
+      {%- set _ = blks.append(['RED2', item.parsed.blocks['RED2']]) -%}
+      {%- set _ = blks.append(['DATA', data_blk]) -%}
+      {%- set _ = out.append({
+            'rel': item.rel,
+            'vcss_rel': item.vcss_rel,
+            'out': deadlock_modding_build_tmp.path ~ '/stage/panorama/' ~ item.vcss_rel,
+            'b64': blks | vrf_build_resource(item.parsed.hdr_ver, item.parsed.ver)
+          }) -%}
+      {%- endfor -%}
+      {{ out }}
+
+- name: Create parent folders for compiled CSS resources
+  ansible.builtin.file:
+    path: "{{ item.out | dirname }}"
+    state: directory
+    mode: "0755"
+  loop: "{{ deadlock_modding_css_builds }}"
+  loop_control:
+    label: "{{ item.rel }}"
+  changed_when: false
+
+- name: Write compiled CSS resources
+  ansible.builtin.command:
+    argv:
+      - bash
+      - -c
+      - 'base64 -d > "$1"'
+      - _
+      - "{{ item.out }}"
+    stdin: "{{ item.b64 }}"
+  loop: "{{ deadlock_modding_css_builds }}"
+  loop_control:
+    label: "{{ item.rel }}"
+  changed_when: true
+
+- name: Validate compiled CSS resources
+  ansible.builtin.command:
+    argv:
+      - Source2Viewer-CLI
+      - -i
+      - "{{ item.out }}"
+      - -b
+      - DATA
+  loop: "{{ deadlock_modding_css_builds }}"
+  loop_control:
+    label: "{{ item.rel }}"
+  changed_when: false
+
+- name: Record compiled CSS outputs
+  ansible.builtin.set_fact:
+    deadlock_modding_build_outputs: >-
+      {{ deadlock_modding_build_outputs + ['panorama/' ~ item.vcss_rel] }}
+  loop: "{{ deadlock_modding_css_builds }}"
+  loop_control:
+    label: "{{ item.rel }}"

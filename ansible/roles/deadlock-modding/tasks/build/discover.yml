@@ -1,0 +1,145 @@
+# Find all modified files in the mod folder and group them by file type.
+- name: Create stock and stage folders in temporary build directory
+  ansible.builtin.file:
+    path: "{{ deadlock_modding_build_tmp.path }}/{{ item }}"
+    state: directory
+    mode: "0755"
+  loop:
+    - stock
+    - stage
+  changed_when: false
+
+- name: Scan mod panorama files and compare against stock baselines
+  ansible.builtin.command:
+    argv:
+      - python3
+      - -c
+      - |
+        import hashlib
+        import json
+        import pathlib
+        import subprocess
+        import sys
+
+        compiled_dir = pathlib.Path(sys.argv[1])
+        decompiled_dir = pathlib.Path(sys.argv[2])
+        stock_dir = pathlib.Path(sys.argv[3])
+
+        COMPILED_SUFFIX = {
+            ".png": ".vtex_c",
+            ".css": ".vcss_c",
+            ".xml": ".vxml_c",
+            ".svg": ".vsvg_c",
+        }
+
+        def sha256(path: pathlib.Path) -> str:
+            h = hashlib.sha256()
+            with path.open("rb") as f:
+                for chunk in iter(lambda: f.read(65536), b""):
+                    h.update(chunk)
+            return h.hexdigest()
+
+        out = {
+            "svg": [],
+            "css": [],
+            "xml": [],
+            "png": [],
+            "unsupported": [],
+        }
+
+        for edited_file in sorted(decompiled_dir.rglob("*")):
+            if not edited_file.is_file():
+                continue
+            rel = edited_file.relative_to(decompiled_dir)
+            if rel.name.startswith(".") or rel.name.endswith("~"):
+                continue
+
+            suffix = rel.suffix.lower()
+            comp_ext = COMPILED_SUFFIX.get(suffix)
+            base_compiled = (compiled_dir / rel.with_suffix(comp_ext)) if comp_ext else None
+
+            if base_compiled is None or not base_compiled.is_file():
+                if suffix == ".svg":
+                    out["svg"].append({
+                        "rel": str(rel),
+                        "edited": str(edited_file),
+                        "base": "",
+                    })
+                else:
+                    out["unsupported"].append(
+                        f"panorama/{rel} (new non-SVG file needs resourcecompiler.exe)"
+                    )
+                continue
+
+            single_stock_dir = stock_dir / rel.parent
+            single_stock_dir.mkdir(parents=True, exist_ok=True)
+            subprocess.run(
+                [
+                    "Source2Viewer-CLI",
+                    "-i",
+                    str(base_compiled),
+                    "-d",
+                    "-o",
+                    str(single_stock_dir),
+                ],
+                check=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+            )
+            stock_file = single_stock_dir / rel.name
+            if not stock_file.is_file():
+                out["unsupported"].append(
+                    f"panorama/{rel} (could not decompile baseline {base_compiled.name})"
+                )
+                continue
+            if sha256(edited_file) == sha256(stock_file):
+                continue
+
+            kind = suffix.lstrip(".")
+            entry = {
+                "rel": str(rel),
+                "edited": str(edited_file),
+                "base": str(base_compiled),
+            }
+            if kind == "xml":
+                entry["stock"] = str(stock_file)
+            if kind in out:
+                out[kind].append(entry)
+            else:
+                out["unsupported"].append(f"panorama/{rel} (needs resourcecompiler.exe)")
+
+        print(json.dumps(out))
+      - "{{ deadlock_modding_resolved_build_gameassets_dir }}/panorama"
+      - "{{ deadlock_modding_resolved_build_mod_dir }}/panorama"
+      - "{{ deadlock_modding_build_tmp.path }}/stock"
+  register: deadlock_modding_build_discover_run
+  changed_when: false
+
+- name: Store discovered build targets by type
+  ansible.builtin.set_fact:
+    deadlock_modding_build_targets: "{{ deadlock_modding_build_discover_run.stdout | from_json }}"
+    deadlock_modding_build_svgs: "{{ (deadlock_modding_build_discover_run.stdout | from_json).svg }}"
+    deadlock_modding_build_css: "{{ (deadlock_modding_build_discover_run.stdout | from_json).css }}"
+    deadlock_modding_build_xml: "{{ (deadlock_modding_build_discover_run.stdout | from_json).xml }}"
+    deadlock_modding_build_png: "{{ (deadlock_modding_build_discover_run.stdout | from_json).png }}"
+    deadlock_modding_build_unsupported: "{{ (deadlock_modding_build_discover_run.stdout | from_json).unsupported }}"
+    deadlock_modding_build_outputs: []
+
+- name: All modified files must be supported without resourcecompiler.exe
+  ansible.builtin.assert:
+    that: deadlock_modding_build_unsupported | length == 0
+    fail_msg: >-
+      Cannot build modified file(s): {{ deadlock_modding_build_unsupported }}
+    quiet: true
+
+- name: At least one modified file must exist to pack a VPK
+  ansible.builtin.assert:
+    that: >-
+      (deadlock_modding_build_svgs | length
+       + deadlock_modding_build_css | length
+       + deadlock_modding_build_xml | length
+       + deadlock_modding_build_png | length) > 0
+    fail_msg: >-
+      No modified files found in {{ deadlock_modding_resolved_build_mod_dir }}/panorama
+    quiet: true

@@ -3,10 +3,34 @@
 # CLI is a terminal tool, so it has its own module
 # (../claude-code/home.nix). This module is for assistants with a window.
 {
+  config,
+  lib,
   pkgs,
   inputs,
   ...
-}: {
+}: let
+  enabledMcpServers =
+    lib.filterAttrs (
+      _: server:
+        (server.enabled or null) != false && (server.disabled or false) != true
+    )
+    config.programs.mcp.servers;
+
+  mcpServers =
+    lib.mapAttrs (
+      name: server:
+        lib.hm.mcp.transformMcpServer {
+          inherit server;
+          exclude = ["enabled"];
+          extraTransforms = [
+            (lib.hm.mcp.wrapEnvFilesCommand {inherit pkgs name;})
+          ];
+        }
+    )
+    enabledMcpServers;
+
+  jsonFormat = pkgs.formats.json {};
+in {
   # Both of these are unfree. allowUnfree is set in ../../systems/base.nix.
   home.packages = [
     # This does not come from nixpkgs. Anthropic's Linux build is a beta
@@ -32,4 +56,19 @@
     # runtime preference, and this file cannot set it.
     pkgs.google-chrome
   ];
+
+  # Merge shared MCP servers into Claude Desktop's writable config.
+  home.activation.claudeDesktopMcp = lib.mkIf (config.programs.mcp.enable && mcpServers != {}) (
+    lib.hm.dag.entryAfter ["linkGeneration"] (
+      lib.hm.generators.mkImpureConfigMerger {
+        inherit pkgs;
+        format = "json";
+        empty = "{}";
+        jqOperation = "$dynamic * $static";
+        path = "${config.xdg.configHome}/Claude/claude_desktop_config.json";
+        staticSettings = jsonFormat.generate "claude-desktop-mcp.json" {inherit mcpServers;};
+        mode = "600";
+      }
+    )
+  );
 }

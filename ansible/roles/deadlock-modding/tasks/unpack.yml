@@ -1,0 +1,70 @@
+# Unpack Deadlock's main VPK into roles/deadlock-modding, only when the user
+# has manually installed Deadlock on this machine.
+- name: Resolve Deadlock paths
+  ansible.builtin.set_fact:
+    deadlock_modding_resolved_game_dir: >-
+      {{ deadlock_modding_game_dir
+         if (deadlock_modding_game_dir | length > 0)
+         else (lookup('env', 'HOME') ~ '/.local/share/Steam/steamapps/common/Deadlock') }}
+    deadlock_modding_resolved_output_dir: >-
+      {{ deadlock_modding_output_dir
+         if deadlock_modding_output_dir.startswith('/')
+         else ((repo_dir | realpath) ~ '/' ~ deadlock_modding_output_dir) }}
+
+- name: Check if Deadlock is installed manually by the user
+  ansible.builtin.stat:
+    path: "{{ deadlock_modding_resolved_game_dir }}/game/citadel/pak01_dir.vpk"
+  register: deadlock_modding_vpk
+
+- name: Skip when Deadlock is not installed
+  ansible.builtin.debug:
+    msg: >-
+      Deadlock was not found at
+      {{ deadlock_modding_resolved_game_dir }}/game/citadel/pak01_dir.vpk;
+      skipping unpack.
+  when: not deadlock_modding_vpk.stat.exists
+
+- name: Unpack Deadlock game files when installed
+  when: deadlock_modding_vpk.stat.exists
+  block:
+    - name: Is Source2Viewer-CLI on PATH?
+      ansible.builtin.shell:
+        cmd: command -v Source2Viewer-CLI || true
+      register: deadlock_modding_s2v
+      changed_when: false
+      check_mode: false
+
+    - name: Source2Viewer-CLI is required to unpack Deadlock
+      ansible.builtin.assert:
+        that: deadlock_modding_s2v.stdout | length > 0
+        fail_msg: >-
+          Source2Viewer-CLI is not on PATH. Enable the deadlock-modding feature
+          for this account or run from a shell that has Source2Viewer-CLI.
+        success_msg: "unpacking through {{ deadlock_modding_s2v.stdout | trim }}"
+
+    - name: Ensure output folder exists
+      ansible.builtin.file:
+        path: "{{ deadlock_modding_resolved_output_dir }}"
+        state: directory
+        mode: "0755"
+
+    # Uses --vpk_cache so re-runs only write files that changed after a game
+    # patch. Does not set check_mode: false, so --check writes nothing.
+    - name: Unpack Deadlock VPK with Source2Viewer-CLI
+      ansible.builtin.command:
+        argv: >-
+          {{ ['Source2Viewer-CLI',
+              '-i', deadlock_modding_resolved_game_dir ~ '/game/citadel/pak01_dir.vpk',
+              '--vpk_cache',
+              '-o', deadlock_modding_resolved_output_dir]
+             + (['-d'] if (deadlock_modding_decompile | bool) else [])
+             + deadlock_modding_args }}
+      register: deadlock_modding_unpack
+      changed_when: "'--- Wrote 0 files' not in (deadlock_modding_unpack.stdout | default(''))"
+
+    - name: Report unpack summary
+      ansible.builtin.debug:
+        msg: >-
+          {{ (deadlock_modding_unpack.stdout_lines | default([]))
+             | select('search', '^--- Wrote ') | list
+             or ['dry run: skipped writing to ' ~ deadlock_modding_resolved_output_dir] }}

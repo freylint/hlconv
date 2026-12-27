@@ -12,3 +12,11 @@
 
 /.quarto/
 **/*.quarto_ipynb
+
+# Unpacked Deadlock game files written by ansible/deadlock-modding.yml.
+/ansible/roles/deadlock-modding/files/gameassets/
+
+# Cache files
+*.png~
+__pycache__/
+*.py[cod]

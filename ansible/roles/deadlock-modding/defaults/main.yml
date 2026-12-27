@@ -1,0 +1,25 @@
+# Sets the runtime defaults documented in ../meta/argument_specs.yml.
+---
+deadlock_modding_game_dir: ""
+deadlock_modding_output_dir: ansible/roles/deadlock-modding/files/gameassets
+deadlock_modding_decompile: false
+deadlock_modding_args: []
+
+deadlock_modding_decompile_source_dir: ansible/roles/deadlock-modding/files/gameassets
+deadlock_modding_decompile_dest_dir: ansible/roles/deadlock-modding/files/vin_chevron
+deadlock_modding_decompile_files:
+  - panorama/layout/hud_screen_effects_scope.vxml_c
+  - panorama/styles/hud_screen_effects_scope.vcss_c
+  - panorama/images/hud/crosshair/scope_common_psd.vtex_c
+  - panorama/layout/ability_hud_elements/element_circular_progress.vxml_c
+  - panorama/styles/ability_hud_elements/element_circular_progress.vcss_c
+
+deadlock_modding_build_mod: vin_chevron
+deadlock_modding_build_gameassets_dir: ansible/roles/deadlock-modding/files/gameassets
+deadlock_modding_build_pak_name: pak01_dir.vpk
+
+deadlock_modding_inject_mod: vin_chevron
+deadlock_modding_inject_pak_name: pak01_dir.vpk
+deadlock_modding_inject_game_dir: ""
+deadlock_modding_inject_dmm_dir: ""
+deadlock_modding_inject_stop_dmm: false

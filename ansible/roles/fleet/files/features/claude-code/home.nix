@@ -40,6 +40,7 @@
 in {
   programs.claude-code = {
     enable = true;
+    enableMcpIntegration = true;
 
     settings = {
       theme = "dark";

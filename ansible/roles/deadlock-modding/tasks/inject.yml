@@ -1,0 +1,424 @@
+# Install and enable a built mod VPK in deadlock-mod-manager when
+# deadlock-mod-manager is present on this machine.
+- name: Resolve inject paths
+  ansible.builtin.set_fact:
+    deadlock_modding_resolved_inject_vpk: >-
+      {{ (repo_dir | realpath) ~ '/build/' ~ deadlock_modding_inject_mod ~ '/' ~ deadlock_modding_inject_pak_name }}
+    deadlock_modding_resolved_inject_game_dir: >-
+      {{ deadlock_modding_inject_game_dir
+         if (deadlock_modding_inject_game_dir | length > 0)
+         else (lookup('env', 'HOME') ~ '/.local/share/Steam/steamapps/common/Deadlock') }}
+    deadlock_modding_resolved_inject_dmm_dir: >-
+      {{ deadlock_modding_inject_dmm_dir
+         if (deadlock_modding_inject_dmm_dir | length > 0)
+         else (lookup('env', 'HOME') ~ '/.local/share/dev.stormix.deadlock-mod-manager') }}
+    deadlock_modding_default_dmm_dir: >-
+      {{ lookup('env', 'HOME') ~ '/.local/share/dev.stormix.deadlock-mod-manager' }}
+
+- name: Is deadlock-mod-manager on PATH?
+  ansible.builtin.shell:
+    cmd: command -v deadlock-mod-manager || true
+  register: deadlock_modding_dmm_bin
+  changed_when: false
+  check_mode: false
+
+- name: Skip when deadlock-mod-manager is not installed
+  ansible.builtin.debug:
+    msg: "deadlock-mod-manager is not on PATH; skipping inject."
+  when: deadlock_modding_dmm_bin.stdout | length == 0
+
+- name: Inject built mod into deadlock-mod-manager
+  when: deadlock_modding_dmm_bin.stdout | length > 0
+  block:
+    - name: Check built VPK, Deadlock addons manifest, and DMM state
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop:
+        - "{{ deadlock_modding_resolved_inject_vpk }}"
+        - "{{ deadlock_modding_resolved_inject_game_dir }}/game/citadel/addons/.dmm.json"
+        - "{{ deadlock_modding_resolved_inject_dmm_dir }}/state.json"
+      register: deadlock_modding_inject_prereqs
+
+    - name: Skip when required files are missing
+      ansible.builtin.debug:
+        msg: >-
+          Required file(s) missing for inject:
+          {{ deadlock_modding_inject_prereqs.results
+             | rejectattr('stat.exists') | map(attribute='item') | list }};
+          skipping inject.
+      when: not (deadlock_modding_inject_prereqs.results | map(attribute='stat.exists') | min)
+
+    - name: Install and enable mod in deadlock-mod-manager
+      when: deadlock_modding_inject_prereqs.results | map(attribute='stat.exists') | min
+      block:
+        - name: Check if deadlock-mod-manager is running
+          ansible.builtin.shell:
+            cmd: pgrep -f '^deadlock-mod-manager( |$)' || true
+          register: deadlock_modding_dmm_running
+          changed_when: false
+          check_mode: false
+          when: deadlock_modding_resolved_inject_dmm_dir == deadlock_modding_default_dmm_dir
+
+        - name: Check if mod is already installed and enabled for live rerun
+          ansible.builtin.command:
+            argv:
+              - python3
+              - -c
+              - |
+                import json
+                import pathlib
+                import sys
+
+                mod_name = sys.argv[1]
+                dmm_json_path = pathlib.Path(sys.argv[2])
+                state_json_path = pathlib.Path(sys.argv[3])
+                remote_id = f"local-{mod_name}"
+
+                dmm = json.loads(dmm_json_path.read_text(encoding="utf-8"))
+                entry = (dmm.get("mods") or {}).get(remote_id)
+                if not isinstance(entry, dict) or entry.get("enabled") is not True:
+                    print("NEEDS_STATE_EDIT")
+                    sys.exit(0)
+                current_vpks = entry.get("currentVpks") or []
+                disabled_vpks = entry.get("disabledVpks") or []
+                if not current_vpks or disabled_vpks:
+                    print("NEEDS_STATE_EDIT")
+                    sys.exit(0)
+                target_vpk = current_vpks[0]
+
+                state_raw = json.loads(state_json_path.read_text(encoding="utf-8"))
+                cfg = json.loads(state_raw["local-config"])
+                st = cfg["state"]
+
+                def has_installed_entry(mod_list):
+                    if not isinstance(mod_list, list):
+                        return False
+                    for m in mod_list:
+                        if isinstance(m, dict) and m.get("remoteId") == remote_id:
+                            return m.get("status") == "installed" and m.get("installedVpks") == [target_vpk]
+                    return False
+
+                if not has_installed_entry(st.get("localMods")):
+                    print("NEEDS_STATE_EDIT")
+                    sys.exit(0)
+
+                active_profile_id = st.get("activeProfileId", "default")
+                profile = (st.get("profiles") or {}).get(active_profile_id)
+                if isinstance(profile, dict):
+                    em = (profile.get("enabledMods") or {}).get(remote_id)
+                    if not (isinstance(em, dict) and em.get("enabled") is True):
+                        print("NEEDS_STATE_EDIT")
+                        sys.exit(0)
+                    if isinstance(profile.get("mods"), list) and not has_installed_entry(profile["mods"]):
+                        print("NEEDS_STATE_EDIT")
+                        sys.exit(0)
+
+                print("LIVE_RERUN_OK")
+              - "{{ deadlock_modding_inject_mod }}"
+              - "{{ deadlock_modding_resolved_inject_game_dir }}/game/citadel/addons/.dmm.json"
+              - "{{ deadlock_modding_resolved_inject_dmm_dir }}/state.json"
+          register: deadlock_modding_live_rerun_check
+          changed_when: false
+          check_mode: false
+          when:
+            - deadlock_modding_resolved_inject_dmm_dir == deadlock_modding_default_dmm_dir
+            - (deadlock_modding_dmm_running.stdout | default('') | trim | length) > 0
+            - not (deadlock_modding_inject_stop_dmm | bool)
+
+        - name: Fail if deadlock-mod-manager is running and stop is not allowed
+          ansible.builtin.assert:
+            that: >-
+              (deadlock_modding_dmm_running.stdout | default('') | trim | length == 0)
+              or (deadlock_modding_inject_stop_dmm | bool)
+              or ((deadlock_modding_live_rerun_check.stdout | default('') | trim) == 'LIVE_RERUN_OK')
+              or ansible_check_mode
+            fail_msg: >-
+              deadlock-mod-manager is running and local-{{ deadlock_modding_inject_mod }}
+              is not yet installed and enabled in DMM. Editing state.json requires
+              closing deadlock-mod-manager first, or passing
+              -e deadlock_modding_inject_stop_dmm=true.
+            quiet: true
+          when: deadlock_modding_resolved_inject_dmm_dir == deadlock_modding_default_dmm_dir
+
+        - name: Stop deadlock-mod-manager before editing state.json
+          ansible.builtin.shell:
+            cmd: |
+              pkill -TERM -f '^deadlock-mod-manager( |$)' || true
+              for _ in 1 2 3 4 5 6 7 8 9 10; do
+                pgrep -f '^deadlock-mod-manager( |$)' >/dev/null || exit 0
+                sleep 0.5
+              done
+              echo "deadlock-mod-manager did not exit in time" >&2
+              exit 1
+          when:
+            - not ansible_check_mode
+            - deadlock_modding_resolved_inject_dmm_dir == deadlock_modding_default_dmm_dir
+            - deadlock_modding_inject_stop_dmm | bool
+            - deadlock_modding_dmm_running.stdout | default('') | trim | length > 0
+          changed_when: true
+
+        - name: Report dry run in check mode
+          ansible.builtin.debug:
+            msg: >-
+              dry run: skipped injecting {{ deadlock_modding_resolved_inject_vpk }}
+              into {{ deadlock_modding_resolved_inject_game_dir }}/game/citadel/addons
+              and {{ deadlock_modding_resolved_inject_dmm_dir }}/state.json
+          when: ansible_check_mode
+
+        - name: Copy VPK and enable mod in DMM manifest and state
+          when: not ansible_check_mode
+          ansible.builtin.command:
+            argv:
+              - python3
+              - -c
+              - |
+                import datetime
+                import hashlib
+                import json
+                import os
+                import pathlib
+                import re
+                import shutil
+                import sys
+
+                mod_name = sys.argv[1]
+                built_vpk = pathlib.Path(sys.argv[2])
+                addons_dir = pathlib.Path(sys.argv[3])
+                dmm_dir = pathlib.Path(sys.argv[4])
+                live_only = sys.argv[5] == "1"
+
+                remote_id = f"local-{mod_name}"
+                dmm_json_path = addons_dir / ".dmm.json"
+                state_json_path = dmm_dir / "state.json"
+                cache_vpk_path = dmm_dir / "mods" / remote_id / f"{mod_name}.vpk"
+
+                def sha256(path: pathlib.Path) -> str:
+                    h = hashlib.sha256()
+                    with path.open("rb") as f:
+                        for chunk in iter(lambda: f.read(65536), b""):
+                            h.update(chunk)
+                    return h.hexdigest()
+
+                def write_json_atomic(path: pathlib.Path, obj) -> None:
+                    tmp = path.with_name(path.name + ".tmp")
+                    tmp.write_text(json.dumps(obj, indent=2) + "\n", encoding="utf-8")
+                    os.replace(tmp, path)
+
+                def copy_file_atomic(src: pathlib.Path, dest: pathlib.Path) -> None:
+                    tmp = dest.with_name(dest.name + ".tmp")
+                    shutil.copy2(src, tmp)
+                    os.replace(tmp, dest)
+
+                dmm = json.loads(dmm_json_path.read_text(encoding="utf-8"))
+                dmm_mods = dmm.setdefault("mods", {})
+                existing = dmm_mods.get(remote_id, {})
+
+                if live_only:
+                    if not (existing.get("enabled") and existing.get("currentVpks")):
+                        print(f"ERROR: {remote_id} is not installed and enabled for live rerun", file=sys.stderr)
+                        sys.exit(1)
+                    target_vpk_name = existing["currentVpks"][0]
+                    order = existing.get("order")
+                    changed = False
+                    src_hash = sha256(built_vpk)
+
+                    addon_vpk_path = addons_dir / target_vpk_name
+                    if not addon_vpk_path.is_file() or sha256(addon_vpk_path) != src_hash:
+                        copy_file_atomic(built_vpk, addon_vpk_path)
+                        changed = True
+
+                    cache_vpk_path.parent.mkdir(parents=True, exist_ok=True)
+                    if not cache_vpk_path.is_file() or sha256(cache_vpk_path) != src_hash:
+                        copy_file_atomic(built_vpk, cache_vpk_path)
+                        changed = True
+
+                    status = "CHANGED" if changed else "UNCHANGED"
+                    print(f"INJECT {status} {remote_id} -> {addon_vpk_path} (order {order}, live rerun; state.json untouched)")
+                    sys.exit(0)
+
+                pak_re = re.compile(r"^pak(\d+)_dir\.vpk$", re.IGNORECASE)
+                used_nums = set()
+                for f in addons_dir.iterdir():
+                    m = pak_re.match(f.name)
+                    if m:
+                        used_nums.add(int(m.group(1)))
+                for mid, entry in dmm_mods.items():
+                    if mid == remote_id:
+                        continue
+                    for v in entry.get("currentVpks") or []:
+                        m = pak_re.match(v)
+                        if m:
+                            used_nums.add(int(m.group(1)))
+
+                if existing.get("enabled") and existing.get("currentVpks"):
+                    target_vpk_name = existing["currentVpks"][0]
+                    order = existing.get("order")
+                else:
+                    n = 1
+                    while n in used_nums:
+                        n += 1
+                    target_vpk_name = f"pak{n:02d}_dir.vpk"
+                    other_orders = [
+                        e.get("order")
+                        for mid, e in dmm_mods.items()
+                        if mid != remote_id and isinstance(e.get("order"), int)
+                    ]
+                    order = (max(other_orders) + 1) if other_orders else 0
+
+                if not isinstance(order, int):
+                    other_orders = [
+                        e.get("order")
+                        for mid, e in dmm_mods.items()
+                        if mid != remote_id and isinstance(e.get("order"), int)
+                    ]
+                    order = (max(other_orders) + 1) if other_orders else 0
+
+                changed = False
+                src_hash = sha256(built_vpk)
+                src_size = built_vpk.stat().st_size
+
+                # Remove any stale disabled VPK copies for this local mod
+                for old_disabled in existing.get("disabledVpks") or []:
+                    old_path = addons_dir / old_disabled
+                    if old_path.exists():
+                        old_path.unlink()
+                        changed = True
+
+                # Copy into addons/<pakXX_dir.vpk>
+                addon_vpk_path = addons_dir / target_vpk_name
+                if not addon_vpk_path.is_file() or sha256(addon_vpk_path) != src_hash:
+                    copy_file_atomic(built_vpk, addon_vpk_path)
+                    changed = True
+
+                # Copy into DMM local mod cache
+                cache_vpk_path.parent.mkdir(parents=True, exist_ok=True)
+                if not cache_vpk_path.is_file() or sha256(cache_vpk_path) != src_hash:
+                    copy_file_atomic(built_vpk, cache_vpk_path)
+                    changed = True
+
+                # Update addons/.dmm.json
+                new_dmm_entry = {
+                    "enabled": True,
+                    "compatibilityEnabled": False,
+                    "compatibilityOptedOut": False,
+                    "order": order,
+                    "shard": 1,
+                    "currentVpks": [target_vpk_name],
+                    "disabledVpks": [],
+                    "originalVpkNames": [f"{mod_name}.vpk"],
+                }
+                if existing != new_dmm_entry:
+                    dmm_mods[remote_id] = new_dmm_entry
+                    write_json_atomic(dmm_json_path, dmm)
+                    changed = True
+
+                # Update state.json
+                state_raw = json.loads(state_json_path.read_text(encoding="utf-8"))
+                cfg = json.loads(state_raw["local-config"])
+                st = cfg["state"]
+                now_iso = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+
+                existing_local = next(
+                    (m for m in st.get("localMods", []) if m.get("remoteId") == remote_id),
+                    None,
+                )
+                downloaded_at = (existing_local or {}).get("downloadedAt") or now_iso
+
+                mod_record = {
+                    "id": remote_id,
+                    "remoteId": remote_id,
+                    "name": mod_name,
+                    "description": f"Local mod built from hlconv ({mod_name})",
+                    "remoteUrl": "",
+                    "category": "Other",
+                    "likes": 0,
+                    "author": "Local",
+                    "downloadable": False,
+                    "tags": [],
+                    "images": [],
+                    "hero": None,
+                    "isAudio": False,
+                    "isMap": False,
+                    "audioUrl": None,
+                    "downloadCount": 0,
+                    "isNSFW": False,
+                    "metadata": {"donationLinks": []},
+                    "dependencies": [],
+                    "status": "installed",
+                    "installOrder": order,
+                    "downloads": [],
+                    "selectedDownloads": [],
+                    "downloadedAt": downloaded_at,
+                    "installedVpks": [target_vpk_name],
+                    "installedFileTree": {
+                        "files": [
+                            {
+                                "name": f"{mod_name}.vpk",
+                                "path": f"{mod_name}.vpk",
+                                "size": src_size,
+                                "is_selected": True,
+                                "archive_name": "",
+                            }
+                        ],
+                        "total_files": 1,
+                        "has_multiple_files": False,
+                    },
+                    "missingVpks": [],
+                    "usesCriticalPaths": False,
+                }
+
+                def upsert_mod_list(mod_list):
+                    for idx, m in enumerate(mod_list):
+                        if m.get("remoteId") == remote_id:
+                            if m == mod_record:
+                                return False
+                            mod_list[idx] = mod_record
+                            return True
+                    mod_list.append(mod_record)
+                    return True
+
+                state_changed = False
+                if upsert_mod_list(st.setdefault("localMods", [])):
+                    state_changed = True
+
+                active_profile_id = st.get("activeProfileId", "default")
+                profiles = st.setdefault("profiles", {})
+                profile = profiles.get(active_profile_id)
+                if isinstance(profile, dict):
+                    if isinstance(profile.get("mods"), list):
+                        if upsert_mod_list(profile["mods"]):
+                            state_changed = True
+                    enabled_mods = profile.setdefault("enabledMods", {})
+                    prev_em = enabled_mods.get(remote_id)
+                    if not (isinstance(prev_em, dict) and prev_em.get("enabled") is True and prev_em.get("remoteId") == remote_id):
+                        enabled_mods[remote_id] = {
+                            "remoteId": remote_id,
+                            "enabled": True,
+                            "lastModified": now_iso,
+                        }
+                        state_changed = True
+
+                if state_changed:
+                    state_raw["local-config"] = json.dumps(cfg)
+                    write_json_atomic(state_json_path, state_raw)
+                    changed = True
+
+                status = "CHANGED" if changed else "UNCHANGED"
+                print(f"INJECT {status} {remote_id} -> {addon_vpk_path} (order {order})")
+              - "{{ deadlock_modding_inject_mod }}"
+              - "{{ deadlock_modding_resolved_inject_vpk }}"
+              - "{{ deadlock_modding_resolved_inject_game_dir }}/game/citadel/addons"
+              - "{{ deadlock_modding_resolved_inject_dmm_dir }}"
+              - >-
+                {{ '1'
+                   if (deadlock_modding_resolved_inject_dmm_dir == deadlock_modding_default_dmm_dir
+                       and (deadlock_modding_dmm_running.stdout | default('') | trim | length) > 0
+                       and not (deadlock_modding_inject_stop_dmm | bool))
+                   else '0' }}
+          register: deadlock_modding_inject_run
+          changed_when: "'INJECT CHANGED ' in (deadlock_modding_inject_run.stdout | default(''))"
+
+        - name: Report inject output
+          ansible.builtin.debug:
+            msg: "{{ deadlock_modding_inject_run.stdout_lines | select('search', '^INJECT ') | list }}"
+          when: not ansible_check_mode

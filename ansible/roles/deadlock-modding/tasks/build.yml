@@ -1,0 +1,110 @@
+# Build modified decompiled files from a mod folder into a distributable VPK
+# under <repo_root>/build/<mod>/<pak_name>. Skips cleanly when the mod's
+# panorama folder or gameassets/panorama folder does not exist.
+- name: Resolve build paths
+  ansible.builtin.set_fact:
+    deadlock_modding_resolved_build_mod_dir: >-
+      {{ (repo_dir | realpath) ~ '/ansible/roles/deadlock-modding/files/' ~ deadlock_modding_build_mod }}
+    deadlock_modding_resolved_build_gameassets_dir: >-
+      {{ deadlock_modding_build_gameassets_dir
+         if deadlock_modding_build_gameassets_dir.startswith('/')
+         else ((repo_dir | realpath) ~ '/' ~ deadlock_modding_build_gameassets_dir) }}
+    deadlock_modding_resolved_build_output_dir: >-
+      {{ (repo_dir | realpath) ~ '/build/' ~ deadlock_modding_build_mod }}
+    deadlock_modding_resolved_build_output_file: >-
+      {{ (repo_dir | realpath) ~ '/build/' ~ deadlock_modding_build_mod ~ '/' ~ deadlock_modding_build_pak_name }}
+
+- name: Check if mod panorama and gameassets panorama folders exist
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop:
+    - "{{ deadlock_modding_resolved_build_mod_dir }}/panorama"
+    - "{{ deadlock_modding_resolved_build_gameassets_dir }}/panorama"
+  register: deadlock_modding_build_dirs
+
+- name: Skip when mod or gameassets folders do not exist
+  ansible.builtin.debug:
+    msg: >-
+      Missing required folder(s) for build:
+      {{ deadlock_modding_build_dirs.results
+         | rejectattr('stat.exists') | map(attribute='item') | list }};
+      skipping build.
+  when: not (deadlock_modding_build_dirs.results | map(attribute='stat.exists') | min)
+
+- name: Build distributable mod VPK
+  when: deadlock_modding_build_dirs.results | map(attribute='stat.exists') | min
+  block:
+    - name: Check required build tools on PATH
+      ansible.builtin.shell:
+        cmd: "command -v {{ item }} || true"
+      loop:
+        - Source2Viewer-CLI
+        - magick
+        - vpkeditcli
+        - python3
+      register: deadlock_modding_build_tools
+      changed_when: false
+      check_mode: false
+
+    - name: All build tools must be on PATH
+      ansible.builtin.assert:
+        that: item.stdout | length > 0
+        fail_msg: >-
+          {{ item.item }} is not on PATH. Enable the deadlock-modding feature
+          or run inside the dev shell.
+        quiet: true
+      loop: "{{ deadlock_modding_build_tools.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+
+    - name: Report dry run in check mode
+      ansible.builtin.debug:
+        msg: >-
+          dry run: skipped building {{ deadlock_modding_resolved_build_output_file }}
+          from {{ deadlock_modding_resolved_build_mod_dir }}/panorama
+      when: ansible_check_mode
+
+    - name: Compile modified assets and pack VPK
+      when: not ansible_check_mode
+      block:
+        - name: Create temporary build directory
+          ansible.builtin.tempfile:
+            state: directory
+            prefix: deadlock-build-
+          register: deadlock_modding_build_tmp
+          changed_when: false
+
+        - name: Ensure build output directory exists
+          ansible.builtin.file:
+            path: "{{ deadlock_modding_resolved_build_output_dir }}"
+            state: directory
+            mode: "0755"
+
+        - name: Discover modified mod files
+          ansible.builtin.include_tasks: build/discover.yml
+
+        - name: Compile SVG files
+          ansible.builtin.include_tasks: build/compile-svg.yml
+          when: deadlock_modding_build_svgs | length > 0
+
+        - name: Compile CSS files
+          ansible.builtin.include_tasks: build/compile-css.yml
+          when: deadlock_modding_build_css | length > 0
+
+        - name: Compile XML files
+          ansible.builtin.include_tasks: build/compile-xml.yml
+          when: deadlock_modding_build_xml | length > 0
+
+        - name: Compile PNG textures
+          ansible.builtin.include_tasks: build/compile-png.yml
+          when: deadlock_modding_build_png | length > 0
+
+        - name: Pack and verify VPK
+          ansible.builtin.include_tasks: build/pack.yml
+      always:
+        - name: Remove temporary build directory
+          ansible.builtin.file:
+            path: "{{ deadlock_modding_build_tmp.path }}"
+            state: absent
+          when: deadlock_modding_build_tmp.path is defined
+          changed_when: false
