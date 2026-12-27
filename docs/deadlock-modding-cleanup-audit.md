@@ -18,9 +18,9 @@ No mod or toolchain files were edited here, because this run is an audit.
 
 ## Changes Since Last Audit
 
-Since the last audit (`3f02e75`), commit `57df964` shortened comments in 7 files under `ansible/roles/deadlock-modding/` and in [home.nix](../ansible/roles/fleet/files/features/deadlock-modding/home.nix) (-17 lines).
-That shifted line numbers across those files and [the root .gitignore](../.gitignore).
-No open mod or toolchain cleanup items from the previous audit were fixed yet.
+Since the last audit (`5dbf854`), no `deadlock-modding` mod or toolchain files changed on `staging` (commits `5dbf854..8f09c7b` only touched `ansible/roles/android-dev/tasks/common/resolve-sdk.yml` and the journal submodule pointer).
+All baseline counts and open cleanup items from `5dbf854` remain active.
+This run also notes that all four compilers repeat the compiled-suffix `regex_replace` already defined in [discover.yml](../ansible/roles/deadlock-modding/tasks/build/discover.yml#L28-L33).
 
 Previously resolved items on `staging`:
 
@@ -106,8 +106,9 @@ Mod names appear 3 times in [deadlock-modding.yml](../ansible/deadlock-modding.y
 [compile-svg.yml](../ansible/roles/deadlock-modding/tasks/build/compile-svg.yml#L52-L95), [compile-css.yml](../ansible/roles/deadlock-modding/tasks/build/compile-css.yml#L64-L107), [compile-xml.yml](../ansible/roles/deadlock-modding/tasks/build/compile-xml.yml#L77-L133), and [compile-png.yml](../ansible/roles/deadlock-modding/tasks/build/compile-png.yml#L125-L170) all repeat parent folder creation, `Source2Viewer-CLI -i <out> -b DATA`, and looped `set_fact` appends to `deadlock_modding_build_outputs`.
 SVG, CSS, and XML also repeat `slurp` reads and `base64 -d > "$1"` writes.
 In addition, [compile-xml.yml](../ansible/roles/deadlock-modding/tasks/build/compile-xml.yml#L62-L66) hardcodes `['RED2', 'DATA', 'LaCo']` and [compile-svg.yml](../ansible/roles/deadlock-modding/tasks/build/compile-svg.yml#L47) keeps only `RED2`/`REDI` and `DATA`, dropping any other blocks like `RERL` if present, while [compile-css.yml](../ansible/roles/deadlock-modding/tasks/build/compile-css.yml#L50-L52) preserves `RERL`.
+All four compilers also repeat `regex_replace` to compute the compiled `.v*_c` path ([compile-svg.yml](../ansible/roles/deadlock-modding/tasks/build/compile-svg.yml#L25), [compile-css.yml](../ansible/roles/deadlock-modding/tasks/build/compile-css.yml#L24), [compile-xml.yml](../ansible/roles/deadlock-modding/tasks/build/compile-xml.yml#L32), [compile-png.yml](../ansible/roles/deadlock-modding/tasks/build/compile-png.yml#L53)), duplicating `COMPILED_SUFFIX` in [discover.yml](../ansible/roles/deadlock-modding/tasks/build/discover.yml#L28-L33).
 
-**Fix:** Standardize on a `compiled_rel` key, extract `ansible/roles/deadlock-modding/tasks/build/stage-and-validate.yml`, append outputs in one `set_fact` without a loop, and add a `vrf_replace_blocks` filter in [vrf.py](../ansible/roles/deadlock-modding/filter_plugins/vrf.py) to preserve all non-replaced VRF blocks generically.
+**Fix:** Emit `compiled_rel` directly from `discover.yml`, extract `ansible/roles/deadlock-modding/tasks/build/stage-and-validate.yml`, append outputs in one `set_fact` without a loop, and add a `vrf_replace_blocks` filter in [vrf.py](../ansible/roles/deadlock-modding/filter_plugins/vrf.py) to preserve all non-replaced VRF blocks generically.
 Optionally loop over compiler tasks in [build.yml](../ansible/roles/deadlock-modding/tasks/build.yml#L84-L98).
 
 ### High: 377 lines of inline Python embedded in YAML with duplicated logic
