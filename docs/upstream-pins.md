@@ -44,3 +44,19 @@ Testing or removing either pin was skipped here, because this task only decides 
 ### Next review step
 
 Fill in the original upstream reason here, or test dropping the CLI pin against `nixpkgs` `1.11.9` and check if the Open VSX `1.141.0` extension pin is still needed.
+
+## Antigravity
+
+Files: [features/antigravity/home.nix](../ansible/roles/fleet/files/features/antigravity/home.nix) and [flake.lock](../ansible/roles/fleet/files/flake.lock).
+
+| Package | Pinned version | Source | `nixpkgs` version |
+| --- | --- | --- | --- |
+| `ms-python.vscode-python-envs` extension | `1.20.1` | Open VSX (`buildVscodeMarketplaceExtension`) | `1.36.0` |
+
+### Why it is pinned
+
+`redhat.ansible` depends on `ms-python.vscode-python-envs`. `nixpkgs` ships `1.36.0`, which needs VS Code `^1.110.0-20260204`. `pkgs.antigravity-ide` `2.10.0` runs VS Code `1.107.0`. Version `1.20.1` is the newest release that accepts VS Code `^1.106.0`.
+
+### Next review step
+
+Drop the pin and use `pkgs.vscode-extensions.ms-python.vscode-python-envs` once `pkgs.antigravity-ide` moves to VS Code `1.110.0` or newer.
