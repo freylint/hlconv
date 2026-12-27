@@ -18,9 +18,9 @@ No mod or toolchain files were edited here, because this run is an audit.
 
 ## Changes Since Last Audit
 
-Since the last audit (`5dbf854`), no `deadlock-modding` mod or toolchain files changed on `staging` (commits `5dbf854..8f09c7b` only touched `ansible/roles/android-dev/tasks/common/resolve-sdk.yml` and the journal submodule pointer).
-All baseline counts and open cleanup items from `5dbf854` remain active.
-This run also notes that all four compilers repeat the compiled-suffix `regex_replace` already defined in [discover.yml](../ansible/roles/deadlock-modding/tasks/build/discover.yml#L28-L33).
+Since the last audit (`bf1a3ad`), no `deadlock-modding` mod or toolchain files changed on `staging` (`bf1a3ad..b367f4f` only touched the minimal alarm app, `journal-agent` repeat periods, and journal submodule pointers).
+All baseline counts and open findings from `bf1a3ad` remain active (verified by `./install.sh m --tags build --check` still skipping `commend_party_disabler` and `sha256sum build/*/pak01_dir.vpk` still matching).
+This run adds three details: case-sensitive extension replacement in the four compilers vs `discover.yml`, a misleading unknown-extension error in `discover.yml`, and repeated multi-path `stat` skip blocks plus repeated default `gameassets` paths.
 
 Previously resolved items on `staging`:
 
@@ -107,6 +107,7 @@ Mod names appear 3 times in [deadlock-modding.yml](../ansible/deadlock-modding.y
 SVG, CSS, and XML also repeat `slurp` reads and `base64 -d > "$1"` writes.
 In addition, [compile-xml.yml](../ansible/roles/deadlock-modding/tasks/build/compile-xml.yml#L62-L66) hardcodes `['RED2', 'DATA', 'LaCo']` and [compile-svg.yml](../ansible/roles/deadlock-modding/tasks/build/compile-svg.yml#L47) keeps only `RED2`/`REDI` and `DATA`, dropping any other blocks like `RERL` if present, while [compile-css.yml](../ansible/roles/deadlock-modding/tasks/build/compile-css.yml#L50-L52) preserves `RERL`.
 All four compilers also repeat `regex_replace` to compute the compiled `.v*_c` path ([compile-svg.yml](../ansible/roles/deadlock-modding/tasks/build/compile-svg.yml#L25), [compile-css.yml](../ansible/roles/deadlock-modding/tasks/build/compile-css.yml#L24), [compile-xml.yml](../ansible/roles/deadlock-modding/tasks/build/compile-xml.yml#L32), [compile-png.yml](../ansible/roles/deadlock-modding/tasks/build/compile-png.yml#L53)), duplicating `COMPILED_SUFFIX` in [discover.yml](../ansible/roles/deadlock-modding/tasks/build/discover.yml#L28-L33).
+Also, `discover.yml` lowercases extensions (`rel.suffix.lower()` at [discover.yml](../ansible/roles/deadlock-modding/tasks/build/discover.yml#L57)) while all four compilers use case-sensitive `regex_replace`, so emitting `compiled_rel` from `discover.yml` removes both the duplicate map and that case mismatch.
 
 **Fix:** Emit `compiled_rel` directly from `discover.yml`, extract `ansible/roles/deadlock-modding/tasks/build/stage-and-validate.yml`, append outputs in one `set_fact` without a loop, and add a `vrf_replace_blocks` filter in [vrf.py](../ansible/roles/deadlock-modding/filter_plugins/vrf.py) to preserve all non-replaced VRF blocks generically.
 Optionally loop over compiler tasks in [build.yml](../ansible/roles/deadlock-modding/tasks/build.yml#L84-L98).
@@ -134,6 +135,7 @@ This inline code contains four internal duplicates:
   Put default paths in `vars/main.yml` and add a `resolve_repo_path` filter.
 - In [inject.yml](../ansible/roles/deadlock-modding/tasks/inject.yml#L55-L414), `deadlock_modding_resolved_inject_dmm_dir == deadlock_modding_default_dmm_dir` is checked 5 times (lines 59, 123, 140, 154, 413), `(deadlock_modding_dmm_running.stdout | default('') | trim | length) > 0` appears 4 times (lines 124, 130, 156, 414), and `'^deadlock-mod-manager( |$)'` appears 3 times (lines 55, 145, 147).
   Store them once in facts or vars.
+- [build.yml](../ansible/roles/deadlock-modding/tasks/build.yml#L15-L33) and [inject.yml](../ansible/roles/deadlock-modding/tasks/inject.yml#L32-L51) repeat the same multi-path `stat` check (`rejectattr('stat.exists')` and `map(attribute='stat.exists') | min`) to skip when files are missing, and `ansible/roles/deadlock-modding/files/gameassets` is repeated 3 times in [defaults/main.yml](../ansible/roles/deadlock-modding/defaults/main.yml#L4-L18) and 3 times in [argument_specs.yml](../ansible/roles/deadlock-modding/meta/argument_specs.yml#L23-L90).
 
 ### Medium: `vrf_patch_laco_xml` substring matching edge case
 
@@ -154,8 +156,9 @@ Also, `sourceioSrc` (`6.1.0`, lines 12-15) and `mcpForBlenderSrc` (`2.7.0`, line
 - In [discover.yml](../ansible/roles/deadlock-modding/tasks/build/discover.yml#L107-L110), the `else:` branch (`out["unsupported"].append(...)`) is unreachable because `COMPILED_SUFFIX` only holds `.png`, `.css`, `.xml`, and `.svg`, and any other suffix is caught at line 61.
 - In [discover.yml](../ansible/roles/deadlock-modding/tasks/build/discover.yml#L121-L126), `deadlock_modding_build_targets` is never used anywhere, and `from_json` parses `deadlock_modding_build_discover_run.stdout` 6 separate times.
 - In [decompile.yml](../ansible/roles/deadlock-modding/tasks/decompile.yml#L97), `register: deadlock_modding_decompile_run` is never referenced.
+- In [discover.yml](../ansible/roles/deadlock-modding/tasks/build/discover.yml#L58-L72), unknown file extensions set `comp_ext` and `base_compiled` to `None`, so they fall into the `"new non-SVG file needs resourcecompiler.exe"` error instead of reporting an unsupported file type.
 
-**Fix:** Drop the dead `else:` branch, parse `from_json` once and reuse it, and remove the unused `register` in `decompile.yml`.
+**Fix:** Drop the dead `else:` branch, handle `comp_ext is None` separately, parse `from_json` once and reuse it, and remove the unused `register` in `decompile.yml`.
 
 ### Low: Unconditional `stop_dmm` in `install.sh` and non-idempotent VPK builds
 
