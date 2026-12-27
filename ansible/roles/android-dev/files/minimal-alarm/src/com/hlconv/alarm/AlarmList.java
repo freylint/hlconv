@@ -10,7 +10,8 @@ import java.util.TimeZone;
 
 /** Pure Java helpers for sorting, updating, and saving alarm lists. */
 public final class AlarmList {
-    private static final String FORMAT_VERSION = "v1";
+    private static final String FORMAT_VERSION_V1 = "v1";
+    private static final String FORMAT_VERSION_V2 = "v2";
 
     private static final Comparator<AlarmItem> BY_TIME_THEN_ID = (a, b) -> {
         if (a.hour != b.hour) {
@@ -199,7 +200,7 @@ public final class AlarmList {
     public static String serialize(List<AlarmItem> alarms) {
         List<AlarmItem> sorted = sortByTime(alarms);
         StringBuilder sb = new StringBuilder();
-        sb.append(FORMAT_VERSION);
+        sb.append(FORMAT_VERSION_V2);
         for (AlarmItem item : sorted) {
             sb.append('\n')
                     .append(item.id).append('|')
@@ -207,6 +208,7 @@ public final class AlarmList {
                     .append(item.minute).append('|')
                     .append(item.enabled ? '1' : '0').append('|')
                     .append(item.triggerAtMillis).append('|')
+                    .append(escapeSource(item.sourceKey)).append('|')
                     .append(escapeLabel(item.label));
         }
         return sb.toString();
@@ -221,6 +223,7 @@ public final class AlarmList {
         String[] lines = raw.split("\n", -1);
         Set<Integer> seenIds = new HashSet<>();
         boolean checkedHeader = false;
+        boolean hasSourceField = false;
         for (String rawLine : lines) {
             String line = rawLine.endsWith("\r")
                     ? rawLine.substring(0, rawLine.length() - 1)
@@ -230,11 +233,17 @@ public final class AlarmList {
             }
             if (!checkedHeader) {
                 checkedHeader = true;
-                if (FORMAT_VERSION.equals(line.trim())) {
+                String header = line.trim();
+                if (FORMAT_VERSION_V2.equals(header)) {
+                    hasSourceField = true;
+                    continue;
+                }
+                if (FORMAT_VERSION_V1.equals(header)) {
+                    hasSourceField = false;
                     continue;
                 }
             }
-            AlarmItem parsed = parseLine(line);
+            AlarmItem parsed = parseLine(line, hasSourceField);
             if (parsed != null && seenIds.add(parsed.id)) {
                 out.add(parsed);
             }
@@ -242,10 +251,11 @@ public final class AlarmList {
         return sortByTime(out);
     }
 
-    private static AlarmItem parseLine(String line) {
-        int[] sep = new int[5];
+    private static AlarmItem parseLine(String line, boolean hasSourceField) {
+        int fieldSepCount = hasSourceField ? 6 : 5;
+        int[] sep = new int[fieldSepCount];
         int pos = 0;
-        for (int i = 0; i < 5; i++) {
+        for (int i = 0; i < fieldSepCount; i++) {
             int idx = line.indexOf('|', pos);
             if (idx < 0) {
                 return null;
@@ -259,7 +269,10 @@ public final class AlarmList {
         String minuteStr = line.substring(sep[1] + 1, sep[2]);
         String enabledStr = line.substring(sep[2] + 1, sep[3]);
         String triggerStr = line.substring(sep[3] + 1, sep[4]);
-        String escapedLabel = line.substring(sep[4] + 1);
+        String escapedSource = hasSourceField ? line.substring(sep[4] + 1, sep[5]) : "";
+        String escapedLabel = hasSourceField
+                ? line.substring(sep[5] + 1)
+                : line.substring(sep[4] + 1);
 
         boolean enabled;
         if ("1".equals(enabledStr)) {
@@ -275,11 +288,65 @@ public final class AlarmList {
             int hour = Integer.parseInt(hourStr);
             int minute = Integer.parseInt(minuteStr);
             long triggerMs = Long.parseLong(triggerStr);
+            String sourceKey = unescapeSource(escapedSource);
             String label = unescapeLabel(escapedLabel);
-            return new AlarmItem(id, hour, minute, enabled, triggerMs, label);
+            return new AlarmItem(id, hour, minute, enabled, triggerMs, label, sourceKey);
         } catch (IllegalArgumentException ignored) {
             return null;
         }
+    }
+
+    private static String escapeSource(String source) {
+        if (source == null || source.isEmpty()) {
+            return "";
+        }
+        StringBuilder sb = new StringBuilder(source.length());
+        for (int i = 0; i < source.length(); i++) {
+            char c = source.charAt(i);
+            if (c == '\\') {
+                sb.append("\\\\");
+            } else if (c == '|') {
+                sb.append("\\p");
+            } else if (c == '\n') {
+                sb.append("\\n");
+            } else if (c == '\r') {
+                sb.append("\\r");
+            } else {
+                sb.append(c);
+            }
+        }
+        return sb.toString();
+    }
+
+    private static String unescapeSource(String escaped) {
+        if (escaped == null || escaped.isEmpty()) {
+            return "";
+        }
+        StringBuilder sb = new StringBuilder(escaped.length());
+        for (int i = 0; i < escaped.length(); i++) {
+            char c = escaped.charAt(i);
+            if (c == '\\' && i + 1 < escaped.length()) {
+                char next = escaped.charAt(i + 1);
+                if (next == '\\') {
+                    sb.append('\\');
+                    i++;
+                } else if (next == 'p') {
+                    sb.append('|');
+                    i++;
+                } else if (next == 'n') {
+                    sb.append('\n');
+                    i++;
+                } else if (next == 'r') {
+                    sb.append('\r');
+                    i++;
+                } else {
+                    sb.append(c);
+                }
+            } else {
+                sb.append(c);
+            }
+        }
+        return sb.toString();
     }
 
     private static String escapeLabel(String label) {

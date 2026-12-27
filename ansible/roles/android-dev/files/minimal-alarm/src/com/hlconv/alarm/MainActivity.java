@@ -2,6 +2,7 @@ package com.hlconv.alarm;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
@@ -22,17 +23,23 @@ import android.widget.TimePicker;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.TimeZone;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
-/** Main screen for adding, toggling, deleting, and stopping alarms. */
+/** Main screen for adding, toggling, deleting, and pulling alarms. */
 public final class MainActivity extends Activity {
     private static final int REQUEST_NOTIFICATIONS = 3001;
 
     private TextView statusView;
+    private TextView syncStatusView;
     private TimePicker timePicker;
     private EditText labelInput;
     private Button disableAllButton;
+    private Button syncJournalButton;
     private Button stopButton;
     private AlarmAdapter adapter;
+    private final ExecutorService syncExecutor = Executors.newSingleThreadExecutor();
+    private boolean syncing = false;
     private boolean lastScheduleInexact = false;
     private boolean receiverRegistered = false;
 
@@ -49,12 +56,15 @@ public final class MainActivity extends Activity {
         setContentView(R.layout.activity_main);
 
         statusView = findViewById(R.id.tv_status);
+        syncStatusView = findViewById(R.id.tv_sync_status);
         timePicker = findViewById(R.id.time_picker);
         timePicker.setIs24HourView(true);
         labelInput = findViewById(R.id.et_label);
 
         Button addButton = findViewById(R.id.btn_add);
         disableAllButton = findViewById(R.id.btn_disable_all);
+        syncJournalButton = findViewById(R.id.btn_sync_journal);
+        Button githubSettingsButton = findViewById(R.id.btn_github_settings);
         stopButton = findViewById(R.id.btn_stop);
 
         ListView listView = findViewById(R.id.list_alarms);
@@ -66,6 +76,8 @@ public final class MainActivity extends Activity {
 
         addButton.setOnClickListener(v -> onAddAlarm());
         disableAllButton.setOnClickListener(v -> onDisableAll());
+        syncJournalButton.setOnClickListener(v -> onSyncJournal());
+        githubSettingsButton.setOnClickListener(v -> onOpenGitHubSettings());
         stopButton.setOnClickListener(v -> onStopAlarm());
 
         requestNotificationPermissionIfNeeded();
@@ -96,6 +108,12 @@ public final class MainActivity extends Activity {
             receiverRegistered = false;
         }
         super.onStop();
+    }
+
+    @Override
+    protected void onDestroy() {
+        syncExecutor.shutdownNow();
+        super.onDestroy();
     }
 
     private void onAddAlarm() {
@@ -155,6 +173,71 @@ public final class MainActivity extends Activity {
         refreshUi();
     }
 
+    private void onSyncJournal() {
+        if (syncing) {
+            return;
+        }
+        syncing = true;
+        refreshSyncStatusUi();
+        syncExecutor.execute(() -> {
+            JournalSyncManager.SyncOutcome outcome = JournalSyncManager.syncNow(MainActivity.this);
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) {
+                    return;
+                }
+                syncing = false;
+                if (outcome.success && outcome.anyInexact) {
+                    lastScheduleInexact = true;
+                }
+                refreshUi();
+            });
+        });
+    }
+
+    private void onOpenGitHubSettings() {
+        View dialogView = LayoutInflater.from(this).inflate(R.layout.dialog_github_settings, null);
+        EditText ownerInput = dialogView.findViewById(R.id.et_github_owner);
+        EditText repoInput = dialogView.findViewById(R.id.et_github_repo);
+        EditText branchInput = dialogView.findViewById(R.id.et_github_branch);
+        EditText pathInput = dialogView.findViewById(R.id.et_github_path);
+        EditText tokenInput = dialogView.findViewById(R.id.et_github_token);
+
+        JournalSyncConfig current = JournalSyncStore.loadConfig(this);
+        ownerInput.setText(current.owner);
+        repoInput.setText(current.repo);
+        branchInput.setText(current.branch);
+        pathInput.setText(current.filePath);
+        tokenInput.setText(current.token);
+
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.github_dialog_title)
+                .setView(dialogView)
+                .setPositiveButton(R.string.btn_save, (dialog, which) -> {
+                    JournalSyncConfig next = new JournalSyncConfig(
+                            JournalSyncConfig.DEFAULT_API_BASE,
+                            ownerInput.getText().toString(),
+                            repoInput.getText().toString(),
+                            branchInput.getText().toString(),
+                            pathInput.getText().toString(),
+                            tokenInput.getText().toString());
+                    JournalSyncConfig saved = JournalSyncStore.saveConfig(MainActivity.this, next);
+                    JournalSyncStore.saveLastStatus(
+                            MainActivity.this,
+                            getString(R.string.sync_settings_saved, saved.repoSlug()));
+                    refreshSyncStatusUi();
+                })
+                .setNeutralButton(R.string.btn_defaults, (dialog, which) -> {
+                    JournalSyncConfig defaults = JournalSyncConfig.defaults();
+                    JournalSyncStore.saveConfig(MainActivity.this, defaults);
+                    JournalSyncStore.saveLastStatus(
+                            MainActivity.this,
+                            getString(R.string.sync_settings_saved, defaults.repoSlug()));
+                    refreshSyncStatusUi();
+                })
+                .setNegativeButton(R.string.btn_cancel, null)
+                .show();
+    }
+
     private void refreshUi() {
         List<AlarmItem> alarms = AlarmStore.loadAll(this);
         adapter.setItems(alarms);
@@ -185,6 +268,21 @@ public final class MainActivity extends Activity {
             statusView.setText(R.string.status_idle);
         }
         updateStopButton();
+        refreshSyncStatusUi();
+    }
+
+    private void refreshSyncStatusUi() {
+        syncJournalButton.setEnabled(!syncing);
+        if (syncing) {
+            syncStatusView.setText(R.string.sync_in_progress);
+            return;
+        }
+        String lastStatus = JournalSyncStore.loadLastStatus(this);
+        if (lastStatus.isEmpty()) {
+            syncStatusView.setText(R.string.sync_status_idle);
+        } else {
+            syncStatusView.setText(getString(R.string.sync_status_default, lastStatus));
+        }
     }
 
     private void updateStopButton() {
@@ -259,12 +357,13 @@ public final class MainActivity extends Activity {
 
             AlarmItem item = getItem(position);
             holder.timeView.setText(item.formattedTime());
-            if (item.label.isEmpty()) {
+            String displayLabel = formatDisplayLabel(item);
+            if (displayLabel.isEmpty()) {
                 holder.labelView.setVisibility(View.GONE);
                 holder.labelView.setText("");
             } else {
                 holder.labelView.setVisibility(View.VISIBLE);
-                holder.labelView.setText(item.label);
+                holder.labelView.setText(displayLabel);
             }
 
             // Clear listener before setting checked state so row reuse does not trigger toggles.
@@ -274,6 +373,15 @@ public final class MainActivity extends Activity {
                     onToggleAlarm(item, isChecked));
             holder.deleteButton.setOnClickListener(v -> onDeleteAlarm(item));
             return row;
+        }
+        private String formatDisplayLabel(AlarmItem item) {
+            if (!item.isFromJournal()) {
+                return item.label;
+            }
+            if (item.label.isEmpty()) {
+                return getString(R.string.label_journal_only);
+            }
+            return getString(R.string.label_journal_with_text, item.label);
         }
     }
 }

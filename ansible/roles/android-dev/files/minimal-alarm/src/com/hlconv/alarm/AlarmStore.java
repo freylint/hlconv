@@ -3,6 +3,7 @@ package com.hlconv.alarm;
 import android.content.Context;
 import android.content.SharedPreferences;
 import java.util.List;
+import java.util.TimeZone;
 
 /** Stores all saved alarms in SharedPreferences. */
 public final class AlarmStore {
@@ -110,5 +111,27 @@ public final class AlarmStore {
     public static synchronized void remove(Context context, int id) {
         List<AlarmItem> current = loadAll(context);
         saveAll(context, AlarmList.removeById(current, id));
+    }
+
+    /** Merge parsed journal alarms with saved alarms and store the result. */
+    public static synchronized JournalAlarmReconciler.ReconcileResult applyJournalAlarms(
+            Context context,
+            List<JournalAlarmParser.ParsedAlarm> parsedAlarms,
+            long nowMillis,
+            TimeZone timeZone) {
+        SharedPreferences p = prefs(context);
+        List<AlarmItem> current = loadAll(context);
+        int storedNextId = p.getInt(KEY_NEXT_ID, 1);
+        JournalAlarmReconciler.ReconcileResult result = JournalAlarmReconciler.reconcile(
+                current,
+                parsedAlarms,
+                storedNextId,
+                nowMillis,
+                timeZone);
+        p.edit()
+                .putString(KEY_ALARMS, AlarmList.serialize(result.mergedAlarms))
+                .putInt(KEY_NEXT_ID, result.nextId)
+                .apply();
+        return result;
     }
 }

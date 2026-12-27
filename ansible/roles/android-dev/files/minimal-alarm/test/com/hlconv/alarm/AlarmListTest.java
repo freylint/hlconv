@@ -22,6 +22,7 @@ public final class AlarmListTest {
         testRescheduleEnabled();
         testSerializeDeserializeRoundTrip();
         testDeserializeSkipsMalformedAndDuplicateIds();
+        testDeserializeV1AndSourceKeys();
         testMigrateLegacy();
         System.out.println("PASS: " + passed + " of " + passed + " tests passed");
     }
@@ -228,6 +229,27 @@ public final class AlarmListTest {
         assertEquals(2, parsed.size(), "testCorrupt_size");
         assertEquals("Good", parsed.get(0).label, "testCorrupt_firstKept");
         assertEquals("AlsoGood|extraPipe", parsed.get(1).label, "testCorrupt_pipeKept");
+    }
+
+    private static void testDeserializeV1AndSourceKeys() {
+        String v1Text = "v1\n1|6|30|1|5000|Legacy | Pipe";
+        List<AlarmItem> v1Decoded = AlarmList.deserialize(v1Text);
+        assertEquals(1, v1Decoded.size(), "testV1_size");
+        assertEquals("", v1Decoded.get(0).sourceKey, "testV1_emptySourceKey");
+        assertEquals("Legacy | Pipe", v1Decoded.get(0).label, "testV1_label");
+
+        List<AlarmItem> withSource = Arrays.asList(
+                new AlarmItem(1, 7, 0, true, 1000L, "Tea | Coffee", "journal:07:00:tea | coffee"),
+                new AlarmItem(2, 8, 0, false, 0L, "Local", ""));
+        String v2Text = AlarmList.serialize(withSource);
+        List<AlarmItem> v2Decoded = AlarmList.deserialize(v2Text);
+
+        assertEquals(2, v2Decoded.size(), "testV2_size");
+        assertTrue(v2Decoded.get(0).isFromJournal(), "testV2_isFromJournal");
+        assertEquals("journal:07:00:tea | coffee", v2Decoded.get(0).sourceKey, "testV2_sourceKey");
+        assertEquals("Tea | Coffee", v2Decoded.get(0).label, "testV2_labelWithPipe");
+        assertTrue(!v2Decoded.get(1).isFromJournal(), "testV2_localNotJournal");
+        assertEquals("", v2Decoded.get(1).sourceKey, "testV2_localEmptySourceKey");
     }
 
     private static void testMigrateLegacy() {
