@@ -1,72 +1,76 @@
 # Deadlock Modding Cleanup and Deduplication Audit
 
-This report checks all `deadlock-modding` mods and toolchain files for cleanup and deduplication.
+This report checks all `deadlock-modding` mods and toolchain files on `staging` for cleanup and deduplication.
 It builds on [yaml-deduplication-audit.md](./yaml-deduplication-audit.md), which only checked YAML files.
-No mod or toolchain files were edited here, because [deadlock-modding.yml](../ansible/deadlock-modding.yml), `ansible/roles/deadlock-modding/`, and `ansible/roles/fleet/files/features/deadlock-modding/` are still untracked work in progress.
+No mod or toolchain files were edited here, because this run is an audit.
 
 ## Scope and Baseline
 
-- **Toolchain**: 18 files, 2,095 lines total:
-  - [deadlock-modding.yml](../ansible/deadlock-modding.yml) (106 lines)
-  - 16 files under `ansible/roles/deadlock-modding/` (1,859 lines: 11 task files, 4 meta and defaults files, and [vrf.py](../ansible/roles/deadlock-modding/filter_plugins/vrf.py))
-  - [home.nix](../ansible/roles/fleet/files/features/deadlock-modding/home.nix) (130 lines)
-  - Also checked [install.sh](../install.sh) (`m|modding` command) and [the root .gitignore](../.gitignore).
+- **Toolchain**: 18 files, 2,076 lines total:
+  - [deadlock-modding.yml](../ansible/deadlock-modding.yml) (104 lines)
+  - 16 files under `ansible/roles/deadlock-modding/` (1,853 lines: 11 task files, 4 meta and defaults files, and [vrf.py](../ansible/roles/deadlock-modding/filter_plugins/vrf.py))
+  - [home.nix](../ansible/roles/fleet/files/features/deadlock-modding/home.nix) (119 lines)
+  - Also checked [install.sh](../install.sh) (`m|modding` command, lines 188-197) and [the root .gitignore](../.gitignore).
 - **Mods**: 3 folders with 12 files on disk (excluding ignored `ansible/roles/deadlock-modding/files/gameassets/`):
   - `chevron_crosshair`: 3 files (`chevron_crosshair.svg`, `chevron_crosshair_outline.svg`, `element_gun.css`).
   - `commend_count`: 2 files (`citadel_ui_commend_notification.css`, `commend_toast.css`).
   - `vin_chevron`: 7 files (`circular_progress_arrow.svg`, `scope_common_psd.png`, stray `scope_common_psd.png~`, `element_circular_progress.xml`, `hud_screen_effects_scope.xml`, `element_circular_progress.css`, `hud_screen_effects_scope.css`).
 
+## Resolved Since Last Audit
+
+Three items from the first audit are now fixed on `staging`:
+
+- [meta/nix.yml](../ansible/roles/deadlock-modding/meta/nix.yml#L2) now lists all four operations (`unpack`, `decompile`, `build`, `inject`) in its summary comment (fixed in `404ad03`).
+- [the root .gitignore](../.gitignore#L21-L22) now ignores `__pycache__/` and `*.py[cod]` (added in `b6f2b2b`).
+- [home.nix](../ansible/roles/fleet/files/features/deadlock-modding/home.nix#L116-L118) shortened the Wine `DOTNET_BUNDLE_EXTRACT_BASE_DIR` comment to two lines (fixed in `404ad03`).
+
 ## Mod Cleanup and Deduplication Findings
 
 ### High: Mod name drift breaks the `commend_count` build (`commend_count` vs `commend_party_disabler`)
 
-[deadlock-modding.yml](../ansible/deadlock-modding.yml#L45-L94) lists `commend_party_disabler` in all three plays (lines 45, 72, and 94).
+[deadlock-modding.yml](../ansible/deadlock-modding.yml#L43-L92) lists `commend_party_disabler` in all three plays (lines 43, 70, and 92).
 The folder on disk is `ansible/roles/deadlock-modding/files/commend_count/`.
-Running `./install.sh m --check` skips building `commend_party_disabler`:
+Running `./install.sh m --tags build --check` skips building `commend_party_disabler`:
 
 ```text
 "msg": "Missing required folder(s) for build: ['/home/gen/Projects/hlconv/ansible/roles/deadlock-modding/files/commend_party_disabler/panorama'];\nskipping build."
 ```
 
-`build/` also holds two identical VPK copies (`build/commend_count/pak01_dir.vpk` and `build/commend_party_disabler/pak01_dir.vpk`), both with SHA-256 `8c9d543560c3c7d0c58e8903f22f1ac12d3f77f2f109e8e41124997669667fcd`.
+Running `decompile` without `--check` would also create a second, unedited `commend_party_disabler/` folder next to `commend_count/`.
+`build/` still holds two byte-identical VPK copies (`build/commend_count/pak01_dir.vpk` and `build/commend_party_disabler/pak01_dir.vpk`, SHA-256 `8c9d543560c3c7d0c58e8903f22f1ac12d3f77f2f109e8e41124997669667fcd`), so `inject` keeps using the stale VPK silently.
 
 **Fix:** Pick one name, align the folder and playbook, remove the stale build copy, and move the mod list to one file.
 
 ### Medium: Two unchanged stock files sit in `vin_chevron`
 
-[hud_screen_effects_scope.xml](../ansible/roles/deadlock-modding/files/vin_chevron/panorama/layout/hud_screen_effects_scope.xml) and [hud_screen_effects_scope.css](../ansible/roles/deadlock-modding/files/vin_chevron/panorama/styles/hud_screen_effects_scope.css) match stock `gameassets` byte for byte (same SHA-256).
+[hud_screen_effects_scope.xml](../ansible/roles/deadlock-modding/files/vin_chevron/panorama/layout/hud_screen_effects_scope.xml) and [hud_screen_effects_scope.css](../ansible/roles/deadlock-modding/files/vin_chevron/panorama/styles/hud_screen_effects_scope.css) match stock `gameassets` byte for byte.
 Running `Source2Viewer-CLI -i build/vin_chevron/pak01_dir.vpk --vpk_list` shows only 4 files are packed (`circular_progress_arrow.vsvg_c`, `scope_common_psd.vtex_c`, `element_circular_progress.vxml_c`, `element_circular_progress.vcss_c`).
 [discover.yml](../ansible/roles/deadlock-modding/tasks/build/discover.yml) still decompiles both unchanged files on every build just to skip them.
 
-**Fix:** Delete both unchanged files and drop `hud_screen_effects_scope.vxml_c` and `hud_screen_effects_scope.vcss_c` from [deadlock-modding.yml](../ansible/deadlock-modding.yml#L37-L38) and [defaults/main.yml](../ansible/roles/deadlock-modding/defaults/main.yml#L11-L12).
+**Fix:** Delete both unchanged files and drop `hud_screen_effects_scope.vxml_c` and `hud_screen_effects_scope.vcss_c` from [deadlock-modding.yml](../ansible/deadlock-modding.yml#L35-L36), [defaults/main.yml](../ansible/roles/deadlock-modding/defaults/main.yml#L11-L12), and [argument_specs.yml](../ansible/roles/deadlock-modding/meta/argument_specs.yml#L68-L69).
 
 ### Medium: Full-file CSS copies make game patches harder to merge
 
 Each CSS mod stores a full copy of a decompiled stock file to change a small part:
 
-- [element_gun.css](../ansible/roles/deadlock-modding/files/chevron_crosshair/panorama/styles/ability_hud_elements/element_gun.css) copies 1,867 stock lines to change ~20 lines.
-- [citadel_ui_commend_notification.css](../ansible/roles/deadlock-modding/files/commend_count/panorama/styles/citadel_ui_commend_notification.css) copies 383 lines to change ~15 lines.
-- [commend_toast.css](../ansible/roles/deadlock-modding/files/commend_count/panorama/styles/commend_toast.css) copies 157 lines to add 1 line (`visibility: collapse;`).
+- [element_gun.css](../ansible/roles/deadlock-modding/files/chevron_crosshair/panorama/styles/ability_hud_elements/element_gun.css) has 1,867 lines (`+17/-3` vs stock 1,853 lines).
+- [citadel_ui_commend_notification.css](../ansible/roles/deadlock-modding/files/commend_count/panorama/styles/citadel_ui_commend_notification.css) has 383 lines (`+14/-12` vs stock 381 lines).
+- [commend_toast.css](../ansible/roles/deadlock-modding/files/commend_count/panorama/styles/commend_toast.css) has 157 lines (`+1/-0` vs stock 156 lines).
 
 **Fix (optional):** Store small `.patch` files or CSS override snippets per mod and apply them during `build` on top of freshly decompiled stock files.
 
-### Low: Duplicate CSS rules in `vin_chevron` (`element_circular_progress.css`)
+### Low: Redundant and dead CSS rules in `vin_chevron`, `chevron_crosshair`, and `commend_count`
 
-In [element_circular_progress.css](../ansible/roles/deadlock-modding/files/vin_chevron/panorama/styles/ability_hud_elements/element_circular_progress.css#L31-L56), `#circular_progress_backer` (lines 31-43) and `#circular_progress` (lines 45-56) repeat 8 identical properties (`width`, `height`, `vertical-align`, `horizontal-align`, `background-image`, `background-size`, `background-repeat`, `visibility`).
-Only `wash-color` and `opacity` differ.
+- In [element_circular_progress.css](../ansible/roles/deadlock-modding/files/vin_chevron/panorama/styles/ability_hud_elements/element_circular_progress.css#L31-L56), `#circular_progress_backer` (lines 31-43) and `#circular_progress` (lines 45-56) repeat 8 identical properties (`width`, `height`, `vertical-align`, `horizontal-align`, `background-image`, `background-size`, `background-repeat`, `visibility`). Only `wash-color` and `opacity` differ.
+- In [element_gun.css](../ansible/roles/deadlock-modding/files/chevron_crosshair/panorama/styles/ability_hud_elements/element_gun.css#L211-L224), `.crosshair__dotborder` sets `border-style: none;`, leaving `border-color: black;` (line 216) and `border-radius: 0px;` (line 217) unused.
+- In [citadel_ui_commend_notification.css](../ansible/roles/deadlock-modding/files/commend_count/panorama/styles/citadel_ui_commend_notification.css#L29-L32), `.CommendToast.SingleCommend #CommendingPlayersContainer` sets `visibility: collapse;`, which is already set unconditionally on `.CommendToast #CommendingPlayersContainer` at [line 114](../ansible/roles/deadlock-modding/files/commend_count/panorama/styles/citadel_ui_commend_notification.css#L112-L119).
 
-**Fix:** Group the shared properties under `#circular_progress_backer, #circular_progress` (like line 70) and keep only `wash-color` and `opacity` separate.
-
-### Low: Dead border lines in `chevron_crosshair` (`element_gun.css`)
-
-In [element_gun.css](../ansible/roles/deadlock-modding/files/chevron_crosshair/panorama/styles/ability_hud_elements/element_gun.css#L211-L224), `.crosshair__dotborder` sets `border-style: none;`, leaving `border-color: black;` (line 216) and `border-radius: 0px;` (line 217) unused.
-
-**Fix:** Remove those two lines.
+**Fix:** Group `#circular_progress_backer, #circular_progress` (like line 70), remove the two dead border lines in `element_gun.css`, and drop the redundant `.SingleCommend` rule in `citadel_ui_commend_notification.css`.
 
 ### Low: Stray backup file in `vin_chevron`
 
 `ansible/roles/deadlock-modding/files/vin_chevron/panorama/images/hud/crosshair/scope_common_psd.png~` (49,497 bytes) is an editor backup file.
-Both [the root .gitignore](../.gitignore) and [discover.yml](../ansible/roles/deadlock-modding/tasks/build/discover.yml#L54) ignore `*.png~`, so it is dead weight on disk.
+Both [the root .gitignore](../.gitignore#L20) and [discover.yml](../ansible/roles/deadlock-modding/tasks/build/discover.yml#L54) ignore `*.png~`, so it is dead weight on disk.
 
 **Fix:** Delete it.
 
@@ -79,19 +83,19 @@ Keep them separate so each mod stays self-contained.
 
 ### High: Build outputs use subfolders under `./build/`, breaking `AGENTS.md`
 
-[AGENTS.md](../AGENTS.md) states: "Any workspace build outputs should be directly in the build folder not in any subfolders."
-[build.yml](../ansible/roles/deadlock-modding/tasks/build.yml#L12-L15), [inject.yml](../ansible/roles/deadlock-modding/tasks/inject.yml#L6), and [argument_specs.yml](../ansible/roles/deadlock-modding/meta/argument_specs.yml#L100-L118) write and read `./build/<mod>/pak01_dir.vpk`.
-Today `build/` has 4 subfolders (`build/chevron_crosshair/`, `build/commend_count/`, `build/commend_party_disabler/`, `build/vin_chevron/`).
+[AGENTS.md](../AGENTS.md#L17) states: "Any workspace build outputs should be directly in the build folder not in any subfolders."
+[build.yml](../ansible/roles/deadlock-modding/tasks/build.yml#L12-L15), [inject.yml](../ansible/roles/deadlock-modding/tasks/inject.yml#L6), [defaults/main.yml](../ansible/roles/deadlock-modding/defaults/main.yml#L19-L22), and [argument_specs.yml](../ansible/roles/deadlock-modding/meta/argument_specs.yml#L95-L118) write and read `build/<mod>/pak01_dir.vpk`.
+Today `build/` holds 4 VPK subfolders (`build/chevron_crosshair/`, `build/commend_count/`, `build/commend_party_disabler/`, `build/vin_chevron/`) alongside flat release files (`vin_chevron-0.1.0.zip`, `vin_chevron-0.1.0.sha256`, `vin_chevron-0.1.0-notes.md`) that already sit directly in `build/`.
 [inject.yml](../ansible/roles/deadlock-modding/tasks/inject.yml#L193) already renames the file to `pakXX_dir.vpk` in Deadlock's `addons/` folder and `<mod>.vpk` in DMM's cache.
 
-**Fix:** Write VPKs directly to `build/<mod>.vpk` (for example `build/vin_chevron.vpk`), update `build.yml`, `inject.yml`, `defaults/main.yml`, and `argument_specs.yml`, and remove the old `build/<mod>/` subfolders.
+**Fix:** Write VPKs directly to `build/<mod>.vpk` (for example `build/vin_chevron.vpk`), drop or update `deadlock_modding_build_pak_name` and `deadlock_modding_inject_pak_name` in `defaults/main.yml` and `argument_specs.yml`, and remove the 4 old `build/<mod>/` subfolders.
 
-### High: Mod catalog repeated 3 times in `deadlock-modding.yml` plus `defaults/main.yml`
+### High: Mod catalog and `vin_chevron` file list repeated across 3 files
 
-Mod names appear in the `decompile`, `build`, and `inject` plays of [deadlock-modding.yml](../ansible/deadlock-modding.yml#L34-L95).
-`vin_chevron`'s 5 decompile files also appear in both [deadlock-modding.yml](../ansible/deadlock-modding.yml#L37-L41) and [defaults/main.yml](../ansible/roles/deadlock-modding/defaults/main.yml#L11-L15).
+Mod names appear 3 times in [deadlock-modding.yml](../ansible/deadlock-modding.yml#L32-L92) (in the `decompile`, `build`, and `inject` plays).
+`vin_chevron`'s 5 decompile files also appear in 3 places: [deadlock-modding.yml](../ansible/deadlock-modding.yml#L35-L39), [defaults/main.yml](../ansible/roles/deadlock-modding/defaults/main.yml#L10-L15), and [argument_specs.yml](../ansible/roles/deadlock-modding/meta/argument_specs.yml#L67-L72).
 
-**Fix:** Put the single mod list in `ansible/roles/deadlock-modding/vars/mods.yml`, load it with `vars_files`, derive `deadlock_modding_mods` with `map(attribute='mod')`, and default `deadlock_modding_decompile_files` to `[]`.
+**Fix:** Put the single mod catalog in `ansible/roles/deadlock-modding/vars/mods.yml`, load it with `vars_files`, derive `deadlock_modding_mods` with `map(attribute='mod')`, and default `deadlock_modding_decompile_files` to `[]` in both `defaults/main.yml` and `argument_specs.yml`.
 
 ### High: Shared staging, validation, and output steps repeated across all 4 compilers
 
@@ -99,7 +103,7 @@ Mod names appear in the `decompile`, `build`, and `inject` plays of [deadlock-mo
 SVG, CSS, and XML also repeat `slurp` reads and `base64 -d > "$1"` writes.
 In addition, [compile-xml.yml](../ansible/roles/deadlock-modding/tasks/build/compile-xml.yml#L62-L66) hardcodes `['RED2', 'DATA', 'LaCo']` and would drop `RERL` if present, while [compile-css.yml](../ansible/roles/deadlock-modding/tasks/build/compile-css.yml#L50-L52) preserves `RERL`.
 
-**Fix:** Standardize on a `compiled_rel` key, extract `ansible/roles/deadlock-modding/tasks/build/stage-and-validate.yml`, append outputs in one `set_fact` without a loop, and preserve non-replaced VRF blocks generically.
+**Fix:** Standardize on a `compiled_rel` key, extract `ansible/roles/deadlock-modding/tasks/build/stage-and-validate.yml`, append outputs in one `set_fact` without a loop, and add a `vrf_replace_blocks` filter in [vrf.py](../ansible/roles/deadlock-modding/filter_plugins/vrf.py) to preserve all non-replaced VRF blocks generically.
 Optionally loop over compiler tasks in [build.yml](../ansible/roles/deadlock-modding/tasks/build.yml#L86-L100).
 
 ### High: 377 lines of inline Python embedded in YAML with duplicated logic
@@ -117,42 +121,41 @@ This inline code contains four internal duplicates:
 
 ### Medium: Repeated Ansible tool checks, path resolution, and DMM checks
 
-- `command -v` plus `assert` is repeated in [unpack.yml](../ansible/roles/deadlock-modding/tasks/unpack.yml#L30-L44), [decompile.yml](../ansible/roles/deadlock-modding/tasks/decompile.yml#L31-L45), and [build.yml](../ansible/roles/deadlock-modding/tasks/build.yml#L37-L58).
+- `command -v` plus `assert` is repeated in [unpack.yml](../ansible/roles/deadlock-modding/tasks/unpack.yml#L30-L44), [decompile.yml](../ansible/roles/deadlock-modding/tasks/decompile.yml#L31-L45), and [build.yml](../ansible/roles/deadlock-modding/tasks/build.yml#L37-L58). [inject.yml](../ansible/roles/deadlock-modding/tasks/inject.yml#L18-L23) checks `deadlock-mod-manager` but does not check `python3` even though it runs `python3` twice.
   Extract `ansible/roles/deadlock-modding/tasks/common/require-tools.yml`.
   [operations.yml](../ansible/roles/fleet/tasks/graph/operations.yml#L18) scans `tasks/` with `recurse: false`, so helpers in `tasks/common/` stay safe from operation checks.
 - `startswith('/')` path resolution appears 4 times across [unpack.yml](../ansible/roles/deadlock-modding/tasks/unpack.yml#L9-L12), [decompile.yml](../ansible/roles/deadlock-modding/tasks/decompile.yml#L7-L14), and [build.yml](../ansible/roles/deadlock-modding/tasks/build.yml#L8-L11).
-  Default Steam Deadlock and DMM paths are also built in multiple places in `unpack.yml` and `inject.yml`.
+  The default Steam Deadlock path is also built twice ([unpack.yml](../ansible/roles/deadlock-modding/tasks/unpack.yml#L8) and [inject.yml](../ansible/roles/deadlock-modding/tasks/inject.yml#L10)).
   Put default paths in `vars/main.yml` and add a `resolve_repo_path` filter.
-- In [inject.yml](../ansible/roles/deadlock-modding/tasks/inject.yml#L60-L414), `deadlock_modding_resolved_inject_dmm_dir == deadlock_modding_default_dmm_dir` is checked 5 times (lines 60, 124, 141, 155, 414) and `'^deadlock-mod-manager( |$)'` appears 3 times (lines 56, 146, 148).
-  Store both once in facts or vars.
+- In [inject.yml](../ansible/roles/deadlock-modding/tasks/inject.yml#L56-L415), `deadlock_modding_resolved_inject_dmm_dir == deadlock_modding_default_dmm_dir` is checked 5 times (lines 60, 124, 141, 155, 414), `(deadlock_modding_dmm_running.stdout | default('') | trim | length) > 0` appears 4 times (lines 125, 131, 157, 415), and `'^deadlock-mod-manager( |$)'` appears 3 times (lines 56, 146, 148).
+  Store them once in facts or vars.
 
-### Medium: `vrf.py` string matching and missing `.gitignore` rule for `__pycache__`
+### Medium: `vrf_patch_laco_xml` substring matching edge case
 
-`ansible/roles/deadlock-modding/filter_plugins/__pycache__/vrf.cpython-314.pyc` exists on disk, and [the root .gitignore](../.gitignore) has no `__pycache__/` or `*.pyc` rule.
-Running `git add` on the role would commit compiled bytecode.
-Also, in [vrf.py](../ansible/roles/deadlock-modding/filter_plugins/vrf.py#L172-L177), `vrf_patch_laco_xml` checks `str_sec.count(old_val.encode("utf-8") + b"\x00") != 1` without matching the start of a null-terminated entry, so a short value could match the tail of another string.
+In [vrf.py](../ansible/roles/deadlock-modding/filter_plugins/vrf.py#L172-L177), `vrf_patch_laco_xml` checks `str_sec.count(old_val.encode("utf-8") + b"\x00") != 1` without matching the start of a null-terminated entry, so a short value could match the tail of another string.
 
-**Fix:** Add `__pycache__/` and `*.pyc` to [the root .gitignore](../.gitignore), and split `str_sec` on `b"\x00"` in `vrf_patch_laco_xml` to replace exact entries only.
+**Fix:** Split `str_sec` on `b"\x00"` in `vrf_patch_laco_xml` and replace exact entries only.
 
 ### Medium: Duplicate Blender startup script and untracked pins in `home.nix`
 
-[home.nix](../ansible/roles/fleet/files/features/deadlock-modding/home.nix#L85-L112) repeats the same 11-line Blender startup Python script for `enable_sourceio.py` (lines 85-96) and `enable_blender_mcp.py` (lines 101-112).
+[home.nix](../ansible/roles/fleet/files/features/deadlock-modding/home.nix#L78-L105) repeats the same 11-line Blender startup Python script for `enable_sourceio.py` (lines 78-89) and `enable_blender_mcp.py` (lines 94-105).
 Only the add-on name changes.
-Also, `sourceioSrc` (`6.1.0`) and `mcpForBlenderSrc` (`2.7.0`) are pinned external sources not yet listed in [upstream-pins.md](./upstream-pins.md), and lines 123-128 hold an upstream workaround note for `Source2Viewer.exe` under Wine.
+Also, `sourceioSrc` (`6.1.0`, lines 12-15) and `mcpForBlenderSrc` (`2.7.0`, lines 31-36) are pinned external sources not yet listed in [upstream-pins.md](./upstream-pins.md).
 
-**Fix:** Replace both scripts with one `mkEnableAddon` helper or one startup script looping over `["SourceIO", "blender_mcp"]`, and document both pins in [upstream-pins.md](./upstream-pins.md).
+**Fix:** Replace both scripts with one `mkEnableAddon` helper or one startup script looping over `["SourceIO", "blender_mcp"]`, and record both pins in [upstream-pins.md](./upstream-pins.md).
 
-### Low: Stale role summary in `meta/nix.yml` and unconditional `stop_dmm` in `install.sh`
+### Low: Unconditional `stop_dmm` in `install.sh` and non-idempotent VPK builds
 
-[meta/nix.yml](../ansible/roles/deadlock-modding/meta/nix.yml#L3-L5) only describes unpacking game files and skips `decompile`, `build`, and `inject`.
-[install.sh](../install.sh#L294-L295) always passes `-e deadlock_modding_inject_stop_dmm=true` for `./install.sh m`, even on `--tags build` or `--check`.
-Update the summary in `meta/nix.yml`, and consider dropping the forced `stop_dmm=true` if live reruns are preferred by default.
+- [install.sh](../install.sh#L193-L196) always passes `-e deadlock_modding_inject_stop_dmm=true` for `./install.sh m`, even on `--tags build` or `--check`, overriding the role's `false` default that allows live reruns.
+- [pack.yml](../ansible/roles/deadlock-modding/tasks/build/pack.yml#L11) hardcodes `changed_when: true` and always overwrites the output VPK in place.
+
+**Fix:** Drop the forced `stop_dmm=true` in `install.sh` if live reruns are preferred by default, and pack into the temp dir then compare SHA-256 against the existing output VPK before atomic replace (matching `inject.yml`).
 
 ## Recommended Order of Changes
 
 1. Fix the `commend_count` vs `commend_party_disabler` name drift, remove the stale build copy, and flatten build outputs to `build/<mod>.vpk`.
-2. Add `__pycache__/` and `*.pyc` to [the root .gitignore](../.gitignore), delete `scope_common_psd.png~`, and drop the two unchanged `hud_screen_effects_scope` files from `vin_chevron`.
-3. Clean up the duplicate and dead CSS lines in `element_circular_progress.css` and `element_gun.css`.
-4. Move the mod list to `vars/mods.yml`, extract `tasks/build/stage-and-validate.yml`, and extract `tasks/common/require-tools.yml`.
-5. Move the inline Python from `discover.yml` and `inject.yml` into `files/scripts/`, tighten `vrf_patch_laco_xml`, and centralize default paths and filters.
-6. Deduplicate the Blender startup scripts in [home.nix](../ansible/roles/fleet/files/features/deadlock-modding/home.nix), record its pins in [upstream-pins.md](./upstream-pins.md), and optionally switch CSS mods to `.patch` files.
+2. Delete `scope_common_psd.png~`, drop the two unchanged `hud_screen_effects_scope` files from `vin_chevron`, and clean up the redundant/dead CSS lines in `element_circular_progress.css`, `element_gun.css`, and `citadel_ui_commend_notification.css`.
+3. Move the mod catalog to `vars/mods.yml`, extract `tasks/build/stage-and-validate.yml`, and extract `tasks/common/require-tools.yml`.
+4. Move the inline Python from `discover.yml` and `inject.yml` into `files/scripts/`, tighten `vrf_patch_laco_xml`, add `vrf_replace_blocks`, and centralize default paths and filters.
+5. Deduplicate the Blender startup scripts in [home.nix](../ansible/roles/fleet/files/features/deadlock-modding/home.nix) and record its pins in [upstream-pins.md](./upstream-pins.md).
+6. Optionally switch CSS mods to `.patch` files, make `pack.yml` idempotent, and revisit forced `stop_dmm=true` in [install.sh](../install.sh).
