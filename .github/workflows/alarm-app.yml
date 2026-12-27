@@ -1,0 +1,357 @@
+# Build, test, and publish the minimal alarm APK.
+#
+# Runs on pushes to main/staging and pull requests when alarm app or workflow
+# files change. Pushing a minimal-alarm-v* tag or running workflow_dispatch
+# builds and publishes a GitHub Release.
+#
+# Optional secrets for release signing (falls back to a debug key if unset):
+#   ANDROID_KEYSTORE_BASE64    base64-encoded keystore file
+#   ANDROID_KEYSTORE_PASSWORD  keystore password
+#   ANDROID_KEY_ALIAS          key alias in the keystore
+#   ANDROID_KEY_PASSWORD       key password (uses keystore password if unset)
+name: Alarm App CI/CD
+
+on:
+  push:
+    branches:
+      - main
+      - staging
+    paths:
+      - ansible/android-dev.yml
+      - ansible/roles/android-dev/**
+      - .github/workflows/alarm-app.yml
+    tags:
+      - "minimal-alarm-v*"
+  pull_request:
+    paths:
+      - ansible/android-dev.yml
+      - ansible/roles/android-dev/**
+      - .github/workflows/alarm-app.yml
+  workflow_dispatch:
+    inputs:
+      version:
+        description: App version (without leading v)
+        type: string
+        required: false
+        default: "0.1.0"
+      version_code:
+        description: Integer versionCode (auto-computed when empty)
+        type: string
+        required: false
+        default: ""
+      publish_release:
+        description: Create or update a GitHub Release
+        type: boolean
+        required: false
+        default: true
+      prerelease:
+        description: Mark the GitHub Release as a prerelease
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: alarm-app-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      version_code: ${{ steps.meta.outputs.version_code }}
+      tag_name: ${{ steps.meta.outputs.tag_name }}
+      should_release: ${{ steps.meta.outputs.should_release }}
+      prerelease: ${{ steps.meta.outputs.prerelease }}
+      signing_mode: ${{ steps.signing.outputs.mode }}
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Resolve version and release metadata
+        id: meta
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          RUN_NUMBER: ${{ github.run_number }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_VERSION_CODE: ${{ inputs.version_code }}
+          INPUT_PUBLISH_RELEASE: ${{ inputs.publish_release }}
+          INPUT_PRERELEASE: ${{ inputs.prerelease }}
+        run: |
+          set -euo pipefail
+
+          compute_version_code() {
+            local ver="$1"
+            local fallback="$2"
+            if [[ "$ver" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+) ]]; then
+              local major=$((10#${BASH_REMATCH[1]}))
+              local minor=$((10#${BASH_REMATCH[2]}))
+              local patch=$((10#${BASH_REMATCH[3]}))
+              local code=$((major * 10000 + minor * 100 + patch))
+              if ((code < 1)); then
+                code=1
+              fi
+              printf '%s' "$code"
+            else
+              printf '%s' "$fallback"
+            fi
+          }
+
+          if [[ "$REF_TYPE" == "tag" ]]; then
+            tag_name="$REF_NAME"
+            version="${tag_name#minimal-alarm-v}"
+            version_code="$(compute_version_code "$version" "$RUN_NUMBER")"
+            should_release="true"
+            if [[ "$version" == *-* ]]; then
+              prerelease="true"
+            else
+              prerelease="false"
+            fi
+          elif [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            raw_ver="${INPUT_VERSION:-0.1.0}"
+            version="${raw_ver#v}"
+            tag_name="minimal-alarm-v${version}"
+            should_release="${INPUT_PUBLISH_RELEASE:-true}"
+            prerelease="${INPUT_PRERELEASE:-false}"
+            if [[ -n "${INPUT_VERSION_CODE:-}" ]]; then
+              version_code="$INPUT_VERSION_CODE"
+            else
+              version_code="$(compute_version_code "$version" "$RUN_NUMBER")"
+            fi
+          else
+            version="0.1.0-dev.${RUN_NUMBER}"
+            version_code="$RUN_NUMBER"
+            tag_name=""
+            should_release="false"
+            prerelease="false"
+          fi
+
+          if [[ ! "$version" =~ ^[0-9A-Za-z._+-]+$ ]]; then
+            echo "Invalid version string: $version" >&2
+            exit 1
+          fi
+          if [[ ! "$version_code" =~ ^[1-9][0-9]*$ ]]; then
+            echo "Invalid version_code (must be a positive integer): $version_code" >&2
+            exit 1
+          fi
+
+          {
+            echo "version=${version}"
+            echo "version_code=${version_code}"
+            echo "tag_name=${tag_name}"
+            echo "should_release=${should_release}"
+            echo "prerelease=${prerelease}"
+          } >> "$GITHUB_OUTPUT"
+
+          echo "Resolved version=${version}, version_code=${version_code}, tag_name=${tag_name}, should_release=${should_release}, prerelease=${prerelease}"
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Ensure Android SDK platform 35 and build-tools 35.0.0
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          if [[ -z "$SDK_ROOT" || ! -d "$SDK_ROOT" ]]; then
+            echo "Android SDK root not found in ANDROID_HOME or ANDROID_SDK_ROOT" >&2
+            exit 1
+          fi
+
+          SDKMANAGER=""
+          if [[ -x "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]]; then
+            SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          elif command -v sdkmanager >/dev/null 2>&1; then
+            SDKMANAGER="$(command -v sdkmanager)"
+          else
+            for cand in "$SDK_ROOT"/cmdline-tools/*/bin/sdkmanager; do
+              if [[ -x "$cand" ]]; then
+                SDKMANAGER="$cand"
+                break
+              fi
+            done
+          fi
+
+          if [[ ! -f "$SDK_ROOT/platforms/android-35/android.jar" || ! -x "$SDK_ROOT/build-tools/35.0.0/aapt2" ]]; then
+            if [[ -z "$SDKMANAGER" ]]; then
+              echo "sdkmanager not found under $SDK_ROOT" >&2
+              exit 1
+            fi
+            set +o pipefail
+            yes | "$SDKMANAGER" --licenses >/dev/null || true
+            set -o pipefail
+            "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0"
+          fi
+
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+
+      - name: Install ansible-core in a temporary virtualenv
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/ansible-venv"
+          "$RUNNER_TEMP/ansible-venv/bin/pip" install --quiet --upgrade pip ansible-core
+          echo "$RUNNER_TEMP/ansible-venv/bin" >> "$GITHUB_PATH"
+
+      - name: Prepare signing keystore
+        id: signing
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          if [[ -n "${ANDROID_KEYSTORE_BASE64:-}" ]]; then
+            if [[ -z "${ANDROID_KEYSTORE_PASSWORD:-}" || -z "${ANDROID_KEY_ALIAS:-}" ]]; then
+              echo "ANDROID_KEYSTORE_PASSWORD and ANDROID_KEY_ALIAS are required when ANDROID_KEYSTORE_BASE64 is set" >&2
+              exit 1
+            fi
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.keystore"
+            chmod 600 "$RUNNER_TEMP/release.keystore"
+            echo "mode=release" >> "$GITHUB_OUTPUT"
+          else
+            echo "mode=debug" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Run unit tests and build APK with Ansible
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+          VERSION_CODE: ${{ steps.meta.outputs.version_code }}
+          SIGNING_MODE: ${{ steps.signing.outputs.mode }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          cleanup() {
+            rm -f "$RUNNER_TEMP/build-vars.json" "$RUNNER_TEMP/release.keystore"
+          }
+          trap cleanup EXIT
+
+          python3 - <<'PY'
+          import json
+          import os
+          import stat
+
+          vars_data = {
+              "android_dev_version_name": os.environ["VERSION"],
+              "android_dev_version_code": os.environ["VERSION_CODE"],
+          }
+          if os.environ.get("SIGNING_MODE") == "release":
+              ks_pass = os.environ["ANDROID_KEYSTORE_PASSWORD"]
+              key_pass = os.environ.get("ANDROID_KEY_PASSWORD") or ks_pass
+              vars_data.update({
+                  "android_dev_keystore_path": os.path.join(os.environ["RUNNER_TEMP"], "release.keystore"),
+                  "android_dev_keystore_alias": os.environ["ANDROID_KEY_ALIAS"],
+                  "android_dev_keystore_pass": ks_pass,
+                  "android_dev_key_pass": key_pass,
+              })
+
+          out_path = os.path.join(os.environ["RUNNER_TEMP"], "build-vars.json")
+          with open(out_path, "w", encoding="utf-8") as fh:
+              json.dump(vars_data, fh)
+          os.chmod(out_path, stat.S_IRUSR | stat.S_IWUSR)
+          PY
+
+          (cd ansible && ansible-playbook android-dev.yml -e "@$RUNNER_TEMP/build-vars.json")
+
+      - name: Package versioned APK and SHA-256 checksum
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          cp build/minimal-alarm.apk "build/minimal-alarm-${VERSION}.apk"
+          (
+            cd build
+            sha256sum "minimal-alarm-${VERSION}.apk" > "minimal-alarm-${VERSION}.sha256"
+            sha256sum -c "minimal-alarm-${VERSION}.sha256"
+          )
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: minimal-alarm-${{ steps.meta.outputs.version }}
+          path: |
+            build/minimal-alarm-${{ steps.meta.outputs.version }}.apk
+            build/minimal-alarm-${{ steps.meta.outputs.version }}.sha256
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    if: needs.build.outputs.should_release == 'true' && (github.ref_type == 'tag' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download built APK artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: minimal-alarm-${{ needs.build.outputs.version }}
+          path: build
+
+      - name: Verify APK SHA-256 checksum
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          set -euo pipefail
+          (cd build && sha256sum -c "minimal-alarm-${VERSION}.sha256")
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.build.outputs.tag_name }}
+          VERSION: ${{ needs.build.outputs.version }}
+          VERSION_CODE: ${{ needs.build.outputs.version_code }}
+          PRERELEASE: ${{ needs.build.outputs.prerelease }}
+          SIGNING_MODE: ${{ needs.build.outputs.signing_mode }}
+          REF_TYPE: ${{ github.ref_type }}
+        run: |
+          set -euo pipefail
+          apk_file="build/minimal-alarm-${VERSION}.apk"
+          sha_file="build/minimal-alarm-${VERSION}.sha256"
+
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber "$apk_file" "$sha_file"
+          else
+            sha256_line="$(cat "$sha_file")"
+            cat > "$RUNNER_TEMP/release-notes.md" <<EOF
+          # Minimal Alarm v${VERSION}
+
+          - Version name: \`${VERSION}\`
+          - Version code: \`${VERSION_CODE}\`
+          - Signing mode: \`${SIGNING_MODE}\`
+
+          ## Install
+
+          Download \`minimal-alarm-${VERSION}.apk\` and install it on Android 8.0+ (API 26+).
+
+          ## Checksum
+
+          \`\`\`text
+          ${sha256_line}
+          \`\`\`
+          EOF
+
+            args=(
+              release create "$TAG" "$apk_file" "$sha_file"
+              --repo "$GITHUB_REPOSITORY"
+              --title "Minimal Alarm v${VERSION}"
+              --notes-file "$RUNNER_TEMP/release-notes.md"
+            )
+            if [[ "$REF_TYPE" != "tag" ]]; then
+              args+=(--target "$GITHUB_SHA")
+            fi
+            if [[ "$PRERELEASE" == "true" ]]; then
+              args+=(--prerelease)
+            fi
+            gh "${args[@]}"
+          fi

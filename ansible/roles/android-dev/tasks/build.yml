@@ -111,13 +111,22 @@
         state: directory
         mode: "0755"
 
-    - name: Check if debug keystore exists
+    - name: Check if keystore exists
       ansible.builtin.stat:
         path: "{{ android_dev_resolved_keystore }}"
       register: android_dev_keystore_stat
 
+    - name: Assert custom keystore exists
+      ansible.builtin.assert:
+        that: android_dev_keystore_stat.stat.exists | default(false)
+        fail_msg: "Keystore file not found: {{ android_dev_resolved_keystore }}"
+        quiet: true
+      when: android_dev_keystore_path | length > 0
+
     - name: Create debug keystore if missing
-      when: not (android_dev_keystore_stat.stat.exists | default(false))
+      when: >-
+        android_dev_keystore_path | length == 0
+        and not (android_dev_keystore_stat.stat.exists | default(false))
       block:
         - name: Ensure keystore parent directory exists
           ansible.builtin.file:
@@ -182,9 +191,9 @@
           - --target-sdk-version
           - "{{ android_dev_platform_version }}"
           - --version-code
-          - "1"
+          - "{{ android_dev_version_code | string }}"
           - --version-name
-          - "0.1.0"
+          - "{{ android_dev_version_name | string }}"
           - "{{ android_dev_build_tmp.path }}/res.zip"
 
     - name: Find Java sources to compile
@@ -252,14 +261,18 @@
           - --ks
           - "{{ android_dev_resolved_keystore }}"
           - --ks-key-alias
-          - androiddebugkey
+          - "{{ android_dev_keystore_alias }}"
           - --ks-pass
-          - pass:android
+          - env:ANDROID_DEV_KS_PASS
           - --key-pass
-          - pass:android
+          - env:ANDROID_DEV_KEY_PASS
           - --out
           - "{{ android_dev_resolved_apk_file }}"
           - "{{ android_dev_build_tmp.path }}/aligned.apk"
+      environment:
+        ANDROID_DEV_KS_PASS: "{{ android_dev_keystore_pass }}"
+        ANDROID_DEV_KEY_PASS: "{{ android_dev_key_pass }}"
+      no_log: true
 
     - name: Verify APK alignment
       ansible.builtin.command:

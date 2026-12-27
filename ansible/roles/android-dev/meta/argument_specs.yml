@@ -52,8 +52,42 @@ argument_specs:
         required: false
         default: ""
         description: >-
-          Path to the debug keystore for signing the APK. When empty, uses
-          ~/.android/debug.keystore and creates it if missing.
+          Path to the keystore for signing the APK. When empty, uses
+          ~/.android/debug.keystore and creates it if missing. When set, the
+          keystore file must already exist.
+      android_dev_keystore_alias:
+        type: str
+        required: false
+        default: androiddebugkey
+        description: >-
+          Key alias inside the signing keystore. Defaults to androiddebugkey.
+      android_dev_keystore_pass:
+        type: str
+        required: false
+        default: android
+        no_log: true
+        description: >-
+          Password for the signing keystore. Defaults to android.
+      android_dev_key_pass:
+        type: str
+        required: false
+        default: android
+        no_log: true
+        description: >-
+          Password for the signing key inside the keystore. Defaults to
+          android.
+      android_dev_version_code:
+        type: str
+        required: false
+        default: "1"
+        description: >-
+          Integer Android versionCode passed to aapt2 link. Defaults to 1.
+      android_dev_version_name:
+        type: str
+        required: false
+        default: "0.1.0"
+        description: >-
+          Android versionName string passed to aapt2 link. Defaults to 0.1.0.
 
   install:
     short_description: Install a built APK onto a connected Android device with adb
