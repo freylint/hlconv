@@ -16,6 +16,23 @@ rule, so matching a file's voice means writing this way too.
 - Do not put technical notes related to upstream issues in the comments of features.
 - Any workspace build outputs should be directly in the build folder not in any subfolders.
 
+## Act on your own
+
+You are expected to work on your own from start to finish. Do not stop to ask
+before making edits, running checks, building mods, or deploying.
+
+You have authority to deploy this machine and build mods to check that your
+changes work:
+
+- Run `./install.sh d` to deploy this machine (`-e cicd_deploy_check=true` does
+  a dry run).
+- Run `./install.sh m` to run the Deadlock modding pipeline, or
+  `./install.sh m --tags build` to build mods.
+
+Use these when your task changes system config, home config, or mods, and back
+your claim with real command output. Still warn before any step that destroys
+data or cannot be undone.
+
 ## Tasks an agent may take
 
 They live in the journal, and so do their rules:
@@ -27,7 +44,7 @@ where it could drift.
 What that file cannot know is that it is a SUBMODULE from where you are
 standing. So from this repo's root, `--recurse-submodules` is not optional:
 
-    git grep --recurse-submodules -n '^- \[AI:[OX]\]'
+    git grep --recurse-submodules -n '^- \[AI:[ORX]\]'
 
 A plain `git grep` finds NOTHING inside it. Measured, 0 hits against 2. The
 `^- ` is there so the pattern matches real list items and not the examples
