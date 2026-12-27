@@ -79,15 +79,15 @@ argument_specs:
       android_dev_version_code:
         type: str
         required: false
-        default: "1"
+        default: "200"
         description: >-
-          Integer Android versionCode passed to aapt2 link. Defaults to 1.
+          Integer Android versionCode passed to aapt2 link. Defaults to 200.
       android_dev_version_name:
         type: str
         required: false
-        default: "0.1.0"
+        default: "0.2.0"
         description: >-
-          Android versionName string passed to aapt2 link. Defaults to 0.1.0.
+          Android versionName string passed to aapt2 link. Defaults to 0.2.0.
 
   install:
     short_description: Install a built APK onto a connected Android device with adb
