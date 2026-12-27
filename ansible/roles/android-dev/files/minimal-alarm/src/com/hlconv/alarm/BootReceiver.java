@@ -23,5 +23,6 @@ public final class BootReceiver extends BroadcastReceiver {
                 AlarmScheduler.schedule(context, alarm);
             }
         }
+        ReminderPollScheduler.ensureScheduled(context);
     }
 }

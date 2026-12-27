@@ -145,8 +145,113 @@
             exit "$agy_status"
     '';
   };
+
+  journalRemind = pkgs.writeShellApplication {
+    name = "journal-remind";
+    runtimeInputs = with pkgs; [
+      coreutils
+      git
+      libnotify
+      openssh
+      python3
+    ];
+    text = ''
+      set -euo pipefail
+
+      title="Reminder"
+      send_desktop=1
+      push_git=1
+
+      usage() {
+        echo "Usage: journal-remind [--title TITLE] [--no-desktop] [--no-push] <message...>" >&2
+      }
+
+      while [[ $# -gt 0 ]]; do
+        case "$1" in
+          --title)
+            if [[ $# -lt 2 ]]; then
+              usage
+              exit 2
+            fi
+            title="$2"
+            shift 2
+            ;;
+          --no-desktop)
+            send_desktop=0
+            shift
+            ;;
+          --no-push)
+            push_git=0
+            shift
+            ;;
+          -h | --help)
+            usage
+            exit 0
+            ;;
+          --)
+            shift
+            break
+            ;;
+          -*)
+            echo "Unknown option: $1" >&2
+            usage
+            exit 2
+            ;;
+          *)
+            break
+            ;;
+        esac
+      done
+
+      message="$*"
+      if [[ -z "''${message// /}" ]]; then
+        usage
+        exit 2
+      fi
+
+      if ((send_desktop)); then
+        if command -v notify-send >/dev/null 2>&1; then
+          if ! notify-send "$title" "$message"; then
+            echo "Warning: desktop notification failed; still saving mobile reminder." >&2
+          fi
+        else
+          echo "Warning: notify-send not found; still saving mobile reminder." >&2
+        fi
+      fi
+
+      journal_dir="''${JOURNAL_AGENT_DIR:-${journalDir}}"
+      reminders_file="$journal_dir/reminders.md"
+
+      if ((push_git)); then
+        if [[ ! -d "$journal_dir" ]]; then
+          echo "Missing journal directory: $journal_dir" >&2
+          exit 1
+        fi
+        git -C "$journal_dir" rev-parse --is-inside-work-tree >/dev/null
+        branch="$(git -C "$journal_dir" rev-parse --abbrev-ref HEAD)"
+        if [[ "$branch" == "HEAD" ]]; then
+          echo "Journal is in detached HEAD state; refusing to sync." >&2
+          exit 1
+        fi
+        git -C "$journal_dir" pull --rebase --autostash origin "$branch"
+      fi
+
+      added_line="$(python3 "${journalTasksScript}" remind "$reminders_file" "$message")"
+      echo "Saved mobile reminder: $added_line"
+
+      if ((push_git)); then
+        git -C "$journal_dir" add reminders.md
+        if ! git -C "$journal_dir" diff --cached --quiet -- reminders.md; then
+          git -C "$journal_dir" commit -m "Add mobile reminder" -- reminders.md
+        fi
+        if [[ -n "$(git -C "$journal_dir" rev-list "origin/$branch..HEAD" 2>/dev/null || true)" ]]; then
+          git -C "$journal_dir" push origin "$branch"
+        fi
+      fi
+    '';
+  };
 in {
-  home.packages = [journalAgentRun];
+  home.packages = [journalAgentRun journalRemind];
 
   systemd.user.services.journal-agent = {
     Unit = {

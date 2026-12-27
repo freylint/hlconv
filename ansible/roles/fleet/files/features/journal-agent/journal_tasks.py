@@ -22,6 +22,14 @@ UNIT_SECONDS = {
 TASK_LINE_RE = re.compile(r"^- (\[AI:(?:(O)|(R)(?:\s+([^\]]+?))?)\s*\])")
 PERIOD_TOKEN_RE = re.compile(r"(\d+)([smhdw])", re.IGNORECASE)
 
+DEFAULT_REMINDERS_HEADER = """# Reminders
+
+Mobile reminders pulled by the Minimal Alarm app via the GitHub API.
+Active lines start with `- [ ]`. Checked lines (`- [x]`) are ignored.
+
+## Active
+"""
+
 
 def parse_period(raw: str) -> int:
     """Parse a period like '1d' or '1d12h' into seconds."""
@@ -385,10 +393,71 @@ def cmd_log(
     return 0
 
 
+def cmd_remind(
+    reminders_file: pathlib.Path,
+    message: str,
+    timestamp_iso: str = "",
+) -> int:
+    """Append an active reminder line under ## Active in reminders.md."""
+    clean_message = re.sub(r"\s+", " ", message).strip()
+    if not clean_message:
+        print("Reminder message must not be empty.", file=sys.stderr)
+        return 2
+
+    ts = timestamp_iso.strip()
+    if not ts:
+        ts = datetime.fromtimestamp(get_now(), tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    entry = f"- [ ] {ts} | {clean_message}\n"
+
+    if reminders_file.exists():
+        raw = reminders_file.read_text(encoding="utf-8")
+        lines = raw.splitlines(keepends=True) if raw.strip() else []
+    else:
+        lines = []
+
+    if not lines:
+        lines = DEFAULT_REMINDERS_HEADER.splitlines(keepends=True)
+
+    lines = [line if line.endswith("\n") else line + "\n" for line in lines]
+
+    active_start, active_end = find_section_bounds(lines, "## Active")
+    if active_start is None or active_end is None:
+        if lines and lines[-1].strip() != "":
+            lines.append("\n")
+        lines.extend(["## Active\n", "\n", entry])
+    else:
+        insert_at = active_end
+        while insert_at > active_start and lines[insert_at - 1].strip() == "":
+            insert_at -= 1
+        prefix = ["\n"] if insert_at == active_start else []
+        suffix = ["\n"] if active_end < len(lines) and lines[active_end].strip() != "" else []
+        if insert_at < active_end:
+            lines = lines[:insert_at] + prefix + [entry] + suffix + lines[active_end:]
+        else:
+            lines = lines[:insert_at] + prefix + [entry] + suffix + lines[insert_at:]
+
+    reminders_file.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(
+        prefix=".reminders-", suffix=".tmp", dir=str(reminders_file.parent)
+    )
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write("".join(lines))
+        os.replace(tmp_name, reminders_file)
+    except BaseException:
+        if os.path.exists(tmp_name):
+            os.unlink(tmp_name)
+        raise
+
+    print(entry.rstrip("\n"))
+    return 0
+
+
 def main(argv: list[str]) -> int:
-    """Dispatch pick, record, or log subcommands."""
+    """Dispatch pick, record, log, or remind subcommands."""
     if len(argv) < 2:
-        print("Usage: journal_tasks.py <pick|record|log> ...", file=sys.stderr)
+        print("Usage: journal_tasks.py <pick|record|log|remind> ...", file=sys.stderr)
         return 2
 
     cmd = argv[1]
@@ -414,6 +483,9 @@ def main(argv: list[str]) -> int:
             argv[7],
             argv[8],
         )
+    if cmd == "remind" and len(argv) in (4, 5):
+        ts = argv[4] if len(argv) == 5 else ""
+        return cmd_remind(pathlib.Path(argv[2]), argv[3], ts)
 
     print(f"Invalid command or argument count: {argv[1:]}", file=sys.stderr)
     return 2

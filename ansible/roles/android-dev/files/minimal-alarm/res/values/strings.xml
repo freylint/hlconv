@@ -27,9 +27,10 @@
     <string name="github_repo_label">Repository</string>
     <string name="github_branch_label">Branch</string>
     <string name="github_path_label">File path</string>
+    <string name="github_reminders_path_label">Reminders file path</string>
     <string name="github_token_label">GitHub token (needed for private repos)</string>
     <string name="github_token_hint">Paste personal access token</string>
-    <string name="github_format_help">Reads ## Alarms lines like:\n- 07:00 Wake up\n- [x] 08:30 Turned off</string>
+    <string name="github_format_help">Alarms in journal.qmd:\n- 07:00 Wake up\n- [x] 08:30 Turned off\nReminders in reminders.md:\n- [ ] 2026-12-27T18:00:00Z | Buy milk</string>
     <string name="btn_save">Save</string>
     <string name="btn_cancel">Cancel</string>
     <string name="btn_defaults">Defaults</string>
@@ -38,4 +39,12 @@
     <string name="notif_text">Alarm for %1$s is ringing</string>
     <string name="notif_text_labeled">Alarm for %1$s (%2$s) is ringing</string>
     <string name="notif_dismiss">Dismiss</string>
+    <string name="reminders_status_idle">Reminders: tap to view or check</string>
+    <string name="reminders_status_default">Reminders: %1$s</string>
+    <string name="reminders_dialog_title">Mobile Reminders</string>
+    <string name="reminders_dialog_empty">No active reminders in reminders.md.</string>
+    <string name="btn_check_now">Check Now</string>
+    <string name="btn_close">Close</string>
+    <string name="reminder_channel_name">Reminders</string>
+    <string name="reminder_notif_title">Reminder</string>
 </resources>

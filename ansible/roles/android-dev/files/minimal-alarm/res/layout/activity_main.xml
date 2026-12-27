@@ -103,6 +103,19 @@
         android:textSize="13sp" />
 
     <TextView
+        android:id="@+id/tv_reminders_status"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="2dp"
+        android:clickable="true"
+        android:focusable="true"
+        android:gravity="center"
+        android:paddingTop="2dp"
+        android:paddingBottom="2dp"
+        android:text="@string/reminders_status_idle"
+        android:textSize="13sp" />
+
+    <TextView
         android:id="@+id/tv_empty"
         android:layout_width="match_parent"
         android:layout_height="0dp"

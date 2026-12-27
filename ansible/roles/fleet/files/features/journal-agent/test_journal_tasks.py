@@ -243,6 +243,70 @@ class PickRecordLogTests(unittest.TestCase):
         self.assertIn("Task: - [AI:R 1d] Check things", content)
         self.assertIn("Done.", content)
 
+    def test_remind_creates_and_appends_reminders(self) -> None:
+        reminders = self.root / "reminders.md"
+        rc, out, err = self.run_cmd(
+            ["remind", str(reminders), "Schedule appointments"],
+            now=1766850000,
+        )
+        self.assertEqual(rc, 0)
+        self.assertEqual(err, "")
+        self.assertEqual(out.strip(), "- [ ] 2025-12-27T15:40:00Z | Schedule appointments")
+        text = reminders.read_text(encoding="utf-8")
+        self.assertIn("## Active\n\n- [ ] 2025-12-27T15:40:00Z | Schedule appointments\n", text)
+
+        rc2, out2, _ = self.run_cmd(
+            ["remind", str(reminders), "Call dentist", "2026-12-27T18:00:00Z"]
+        )
+        self.assertEqual(rc2, 0)
+        self.assertEqual(out2.strip(), "- [ ] 2026-12-27T18:00:00Z | Call dentist")
+        text2 = reminders.read_text(encoding="utf-8")
+        self.assertIn(
+            "- [ ] 2025-12-27T15:40:00Z | Schedule appointments\n- [ ] 2026-12-27T18:00:00Z | Call dentist\n",
+            text2,
+        )
+
+    def test_remind_inserts_before_following_section(self) -> None:
+        reminders = self.root / "reminders.md"
+        reminders.write_text(
+            "# Reminders\n\n## Active\n\n- [ ] 2026-12-27T10:00:00Z | First\n\n## Completed\n\n- [x] Old\n",
+            encoding="utf-8",
+        )
+        rc, _, _ = self.run_cmd(
+            ["remind", str(reminders), "Second", "2026-12-27T11:00:00Z"]
+        )
+        self.assertEqual(rc, 0)
+        self.assertEqual(
+            reminders.read_text(encoding="utf-8"),
+            "# Reminders\n\n## Active\n\n- [ ] 2026-12-27T10:00:00Z | First\n"
+            "- [ ] 2026-12-27T11:00:00Z | Second\n\n## Completed\n\n- [x] Old\n",
+        )
+
+    def test_remind_adds_active_section_when_missing(self) -> None:
+        reminders = self.root / "reminders.md"
+        reminders.write_text("# Reminders\n\nNotes.\n", encoding="utf-8")
+        rc, _, _ = self.run_cmd(
+            ["remind", str(reminders), "Buy milk", "2026-12-27T12:00:00Z"]
+        )
+        self.assertEqual(rc, 0)
+        self.assertEqual(
+            reminders.read_text(encoding="utf-8"),
+            "# Reminders\n\nNotes.\n\n## Active\n\n- [ ] 2026-12-27T12:00:00Z | Buy milk\n",
+        )
+
+    def test_remind_collapses_whitespace_and_rejects_empty(self) -> None:
+        reminders = self.root / "reminders.md"
+        rc_empty, _, err_empty = self.run_cmd(["remind", str(reminders), "   \n\t  "])
+        self.assertEqual(rc_empty, 2)
+        self.assertIn("empty", err_empty.lower())
+        self.assertFalse(reminders.exists())
+
+        rc, out, _ = self.run_cmd(
+            ["remind", str(reminders), "Line one\n  line   two", "2026-12-27T12:00:00Z"]
+        )
+        self.assertEqual(rc, 0)
+        self.assertEqual(out.strip(), "- [ ] 2026-12-27T12:00:00Z | Line one line two")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -32,14 +32,24 @@ public final class GitHubJournalClient {
         }
     }
 
-    /** Downloaded journal text and optional ETag header. */
+    /** Downloaded file text, optional ETag header, and 304 flag. */
     public static final class FetchResult {
         public final String content;
         public final String etag;
+        public final boolean notModified;
 
         public FetchResult(String content, String etag) {
+            this(content, etag, false);
+        }
+
+        public FetchResult(String content, String etag, boolean notModified) {
             this.content = content == null ? "" : content;
             this.etag = etag == null ? "" : etag;
+            this.notModified = notModified;
+        }
+
+        public static FetchResult notModified(String etag) {
+            return new FetchResult("", etag, true);
         }
     }
 
@@ -48,10 +58,30 @@ public final class GitHubJournalClient {
         if (config == null) {
             throw new IllegalArgumentException("config must not be null");
         }
+        return fetchFile(config, config.filePath, null);
+    }
+
+    /** Download the reminders file using the given config and optional ETag. */
+    public static FetchResult fetchReminders(JournalSyncConfig config, String ifNoneMatch)
+            throws JournalFetchException {
+        if (config == null) {
+            throw new IllegalArgumentException("config must not be null");
+        }
+        return fetchFile(config, config.remindersPath, ifNoneMatch);
+    }
+
+    /** Download any configured path from the GitHub Contents API. */
+    public static FetchResult fetchFile(
+            JournalSyncConfig config,
+            String targetPath,
+            String ifNoneMatch) throws JournalFetchException {
+        if (config == null) {
+            throw new IllegalArgumentException("config must not be null");
+        }
 
         HttpURLConnection conn = null;
         try {
-            URL url = new URL(config.buildContentsUrl());
+            URL url = new URL(config.buildContentsUrlForPath(targetPath));
             conn = (HttpURLConnection) url.openConnection();
             conn.setRequestMethod("GET");
             conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
@@ -62,12 +92,19 @@ public final class GitHubJournalClient {
             if (config.hasToken()) {
                 conn.setRequestProperty("Authorization", "Bearer " + config.token);
             }
+            if (ifNoneMatch != null && !ifNoneMatch.trim().isEmpty()) {
+                conn.setRequestProperty("If-None-Match", ifNoneMatch.trim());
+            }
 
             int code = conn.getResponseCode();
+            if (code == HttpURLConnection.HTTP_NOT_MODIFIED) {
+                String etagHeader = conn.getHeaderField("ETag");
+                return FetchResult.notModified(etagHeader != null ? etagHeader : ifNoneMatch);
+            }
             if (code == HttpURLConnection.HTTP_OK) {
                 String body = readStream(conn.getInputStream(), MAX_BODY_BYTES);
                 String decoded = decodeContent(body, conn.getContentType());
-                return new FetchResult(decoded, conn.getHeaderField("ETag"));
+                return new FetchResult(decoded, conn.getHeaderField("ETag"), false);
             }
 
             String errBody = readStream(conn.getErrorStream(), MAX_ERROR_BYTES);
@@ -75,7 +112,7 @@ public final class GitHubJournalClient {
             String rateRemaining = conn.getHeaderField("X-RateLimit-Remaining");
             throw new JournalFetchException(
                     code,
-                    buildErrorMessage(code, apiMessage, rateRemaining, config));
+                    buildErrorMessage(code, apiMessage, rateRemaining, config, targetPath));
         } catch (JournalFetchException e) {
             throw e;
         } catch (IOException e) {
@@ -125,7 +162,8 @@ public final class GitHubJournalClient {
             int code,
             String apiMessage,
             String rateRemaining,
-            JournalSyncConfig config) {
+            JournalSyncConfig config,
+            String targetPath) {
         if (code == 401) {
             return "GitHub rejected the token (401). Check your token in GitHub settings.";
         }
@@ -139,7 +177,10 @@ public final class GitHubJournalClient {
             if (!config.hasToken()) {
                 return "Journal not found (404). Private repos need a GitHub token.";
             }
-            return "Journal file not found (404) in " + config.repoSlug() + ".";
+            String pathLabel = (targetPath == null || targetPath.trim().isEmpty())
+                    ? "File"
+                    : targetPath.trim();
+            return pathLabel + " not found (404) in " + config.repoSlug() + ".";
         }
         if (apiMessage != null && !apiMessage.trim().isEmpty()) {
             return "GitHub error " + code + ": " + apiMessage;

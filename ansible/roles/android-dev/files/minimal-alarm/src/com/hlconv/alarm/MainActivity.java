@@ -32,6 +32,7 @@ public final class MainActivity extends Activity {
 
     private TextView statusView;
     private TextView syncStatusView;
+    private TextView remindersStatusView;
     private TimePicker timePicker;
     private EditText labelInput;
     private Button disableAllButton;
@@ -57,6 +58,7 @@ public final class MainActivity extends Activity {
 
         statusView = findViewById(R.id.tv_status);
         syncStatusView = findViewById(R.id.tv_sync_status);
+        remindersStatusView = findViewById(R.id.tv_reminders_status);
         timePicker = findViewById(R.id.time_picker);
         timePicker.setIs24HourView(true);
         labelInput = findViewById(R.id.et_label);
@@ -79,7 +81,9 @@ public final class MainActivity extends Activity {
         syncJournalButton.setOnClickListener(v -> onSyncJournal());
         githubSettingsButton.setOnClickListener(v -> onOpenGitHubSettings());
         stopButton.setOnClickListener(v -> onStopAlarm());
+        remindersStatusView.setOnClickListener(v -> onOpenRemindersDialog());
 
+        ReminderPollScheduler.ensureScheduled(this);
         requestNotificationPermissionIfNeeded();
     }
 
@@ -200,6 +204,7 @@ public final class MainActivity extends Activity {
         EditText repoInput = dialogView.findViewById(R.id.et_github_repo);
         EditText branchInput = dialogView.findViewById(R.id.et_github_branch);
         EditText pathInput = dialogView.findViewById(R.id.et_github_path);
+        EditText remindersPathInput = dialogView.findViewById(R.id.et_github_reminders_path);
         EditText tokenInput = dialogView.findViewById(R.id.et_github_token);
 
         JournalSyncConfig current = JournalSyncStore.loadConfig(this);
@@ -207,6 +212,7 @@ public final class MainActivity extends Activity {
         repoInput.setText(current.repo);
         branchInput.setText(current.branch);
         pathInput.setText(current.filePath);
+        remindersPathInput.setText(current.remindersPath);
         tokenInput.setText(current.token);
 
         new AlertDialog.Builder(this)
@@ -219,8 +225,10 @@ public final class MainActivity extends Activity {
                             repoInput.getText().toString(),
                             branchInput.getText().toString(),
                             pathInput.getText().toString(),
+                            remindersPathInput.getText().toString(),
                             tokenInput.getText().toString());
                     JournalSyncConfig saved = JournalSyncStore.saveConfig(MainActivity.this, next);
+                    ReminderPollScheduler.ensureScheduled(MainActivity.this);
                     JournalSyncStore.saveLastStatus(
                             MainActivity.this,
                             getString(R.string.sync_settings_saved, saved.repoSlug()));
@@ -229,6 +237,7 @@ public final class MainActivity extends Activity {
                 .setNeutralButton(R.string.btn_defaults, (dialog, which) -> {
                     JournalSyncConfig defaults = JournalSyncConfig.defaults();
                     JournalSyncStore.saveConfig(MainActivity.this, defaults);
+                    ReminderPollScheduler.ensureScheduled(MainActivity.this);
                     JournalSyncStore.saveLastStatus(
                             MainActivity.this,
                             getString(R.string.sync_settings_saved, defaults.repoSlug()));
@@ -236,6 +245,53 @@ public final class MainActivity extends Activity {
                 })
                 .setNegativeButton(R.string.btn_cancel, null)
                 .show();
+    }
+
+    private void onOpenRemindersDialog() {
+        List<JournalReminderParser.ParsedReminder> active =
+                ReminderStore.loadActiveReminders(this);
+        String body;
+        if (active.isEmpty()) {
+            body = getString(R.string.reminders_dialog_empty);
+        } else {
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < active.size(); i++) {
+                JournalReminderParser.ParsedReminder item = active.get(i);
+                if (i > 0) {
+                    sb.append("\n\n");
+                }
+                sb.append("- ").append(item.message);
+                if (!item.timestamp.isEmpty()) {
+                    sb.append("\n  (").append(item.timestamp).append(")");
+                }
+            }
+            body = sb.toString();
+        }
+
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.reminders_dialog_title)
+                .setMessage(body)
+                .setPositiveButton(R.string.btn_check_now, (dialog, which) -> onCheckRemindersNow())
+                .setNegativeButton(R.string.btn_close, null)
+                .show();
+    }
+
+    private void onCheckRemindersNow() {
+        if (syncing) {
+            return;
+        }
+        syncing = true;
+        refreshSyncStatusUi();
+        syncExecutor.execute(() -> {
+            JournalSyncManager.syncRemindersOnly(MainActivity.this, true);
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) {
+                    return;
+                }
+                syncing = false;
+                refreshUi();
+            });
+        });
     }
 
     private void refreshUi() {
@@ -282,6 +338,13 @@ public final class MainActivity extends Activity {
             syncStatusView.setText(R.string.sync_status_idle);
         } else {
             syncStatusView.setText(getString(R.string.sync_status_default, lastStatus));
+        }
+
+        String reminderStatus = ReminderStore.loadLastStatus(this);
+        if (reminderStatus.isEmpty()) {
+            remindersStatusView.setText(R.string.reminders_status_idle);
+        } else {
+            remindersStatusView.setText(getString(R.string.reminders_status_default, reminderStatus));
         }
     }
 
