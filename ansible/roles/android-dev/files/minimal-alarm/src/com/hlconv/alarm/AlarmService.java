@@ -25,10 +25,15 @@ public final class AlarmService extends Service {
     private static final int REQUEST_DISMISS = 2002;
 
     private static volatile boolean ringing = false;
+    private static volatile String ringingSummary = "";
     private MediaPlayer mediaPlayer;
 
     public static boolean isRinging() {
         return ringing;
+    }
+
+    public static String getRingingSummary() {
+        return ringingSummary;
     }
 
     @Override
@@ -43,9 +48,13 @@ public final class AlarmService extends Service {
         if (alarmTime == null || alarmTime.isEmpty()) {
             alarmTime = "--:--";
         }
+        String rawLabel = intent != null ? intent.getStringExtra(AlarmScheduler.EXTRA_ALARM_LABEL) : null;
+        String alarmLabel = rawLabel == null ? "" : rawLabel.trim();
+
+        ringingSummary = alarmLabel.isEmpty() ? alarmTime : (alarmTime + " - " + alarmLabel);
 
         ensureChannel();
-        Notification notification = buildNotification(alarmTime);
+        Notification notification = buildNotification(alarmTime, alarmLabel);
         if (Build.VERSION.SDK_INT >= 29) {
             startForeground(
                     NOTIFICATION_ID,
@@ -56,7 +65,10 @@ public final class AlarmService extends Service {
         }
 
         ringing = true;
-        startSound();
+        if (mediaPlayer == null || !mediaPlayer.isPlaying()) {
+            startSound();
+        }
+        AlarmScheduler.notifyAlarmsChanged(this);
         return START_NOT_STICKY;
     }
 
@@ -64,6 +76,7 @@ public final class AlarmService extends Service {
     public void onDestroy() {
         releasePlayer();
         ringing = false;
+        ringingSummary = "";
         super.onDestroy();
     }
 
@@ -75,11 +88,13 @@ public final class AlarmService extends Service {
     private void stopAlarm() {
         releasePlayer();
         ringing = false;
+        ringingSummary = "";
         if (Build.VERSION.SDK_INT >= 33) {
             stopForeground(STOP_FOREGROUND_REMOVE);
         } else {
             stopForeground(true);
         }
+        AlarmScheduler.notifyAlarmsChanged(this);
         stopSelf();
     }
 
@@ -97,7 +112,7 @@ public final class AlarmService extends Service {
         nm.createNotificationChannel(channel);
     }
 
-    private Notification buildNotification(String alarmTime) {
+    private Notification buildNotification(String alarmTime, String alarmLabel) {
         Intent openIntent = new Intent(this, MainActivity.class);
         PendingIntent openPending = PendingIntent.getActivity(
                 this,
@@ -113,10 +128,14 @@ public final class AlarmService extends Service {
                 dismissIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
 
+        String contentText = alarmLabel.isEmpty()
+                ? getString(R.string.notif_text, alarmTime)
+                : getString(R.string.notif_text_labeled, alarmTime, alarmLabel);
+
         return new Notification.Builder(this, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_alarm)
                 .setContentTitle(getString(R.string.notif_title))
-                .setContentText(getString(R.string.notif_text, alarmTime))
+                .setContentText(contentText)
                 .setOngoing(true)
                 .setCategory(Notification.CATEGORY_ALARM)
                 .setContentIntent(openPending)

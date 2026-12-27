@@ -2,15 +2,21 @@
 <resources>
     <string name="app_name">Minimal Alarm</string>
     <string name="title_alarm">Minimal Alarm</string>
-    <string name="status_idle">No alarm set</string>
-    <string name="status_set">Alarm set for %1$s</string>
-    <string name="status_set_inexact">Alarm set for %1$s (inexact: exact alarm permission is off)</string>
+    <string name="status_idle">No alarms set</string>
+    <string name="status_one_set">1 alarm set — next at %1$s</string>
+    <string name="status_many_set">%1$d alarms set — next at %2$s</string>
+    <string name="status_inexact_note"> (inexact: exact alarm permission is off)</string>
     <string name="status_ringing">Alarm is ringing</string>
-    <string name="btn_set">Set Alarm</string>
-    <string name="btn_cancel">Cancel Alarm</string>
+    <string name="status_ringing_detail">Alarm is ringing (%1$s)</string>
+    <string name="hint_label">Label (optional)</string>
+    <string name="btn_add">Add Alarm</string>
+    <string name="btn_disable_all">Turn Off All</string>
     <string name="btn_stop">Stop Alarm</string>
+    <string name="btn_delete">Delete</string>
+    <string name="empty_alarms">No alarms yet. Pick a time and tap Add Alarm.</string>
     <string name="channel_name">Alarm</string>
     <string name="notif_title">Alarm</string>
     <string name="notif_text">Alarm for %1$s is ringing</string>
+    <string name="notif_text_labeled">Alarm for %1$s (%2$s) is ringing</string>
     <string name="notif_dismiss">Dismiss</string>
 </resources>

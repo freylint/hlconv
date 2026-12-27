@@ -31,7 +31,7 @@
     - name: Check required Java tools on PATH
       ansible.builtin.shell:
         cmd: "command -v {{ item }} || true"
-      loop: [javac, java]
+      loop: [javac, java, python3]
       register: android_dev_test_tools
       changed_when: false
       check_mode: false
@@ -70,27 +70,51 @@
             state: directory
             mode: "0755"
 
+        - name: Find pure Java source files without Android imports
+          ansible.builtin.command:
+            argv:
+              - python3
+              - -c
+              - |
+                import pathlib, re, sys
+                root = pathlib.Path(sys.argv[1])
+                android_import = re.compile(r'^\s*import\s+android\.', re.MULTILINE)
+                for p in sorted(root.rglob('*.java')):
+                    text = p.read_text(encoding='utf-8')
+                    if not android_import.search(text):
+                        print(p)
+              - "{{ android_dev_resolved_test_app_dir }}/src"
+          register: android_dev_pure_java_sources
+          changed_when: false
+
         - name: Compile pure Java sources and tests
           ansible.builtin.command:
             argv: >-
-              {{ ['javac', '-d', android_dev_test_tmp.path ~ '/classes',
-                  android_dev_resolved_test_app_dir ~ '/src/com/hlconv/alarm/AlarmSchedule.java']
+              {{ ['javac', '--release', '11', '-d', android_dev_test_tmp.path ~ '/classes']
+                 + (android_dev_pure_java_sources.stdout_lines | list)
                  + (android_dev_test_files.files | map(attribute='path') | sort | list) }}
           changed_when: false
 
-        - name: Run AlarmScheduleTest
+        - name: Run unit test classes
           ansible.builtin.command:
             argv:
               - java
               - -cp
               - "{{ android_dev_test_tmp.path }}/classes"
-              - com.hlconv.alarm.AlarmScheduleTest
-          register: android_dev_test_run
+              - >-
+                {{ item.path
+                   | relpath(android_dev_resolved_test_app_dir ~ '/test')
+                   | regex_replace('\.java$', '')
+                   | replace('/', '.') }}
+          loop: "{{ android_dev_test_files.files | sort(attribute='path') }}"
+          loop_control:
+            label: "{{ item.path | basename }}"
+          register: android_dev_test_runs
           changed_when: false
 
         - name: Show test output
           ansible.builtin.debug:
-            msg: "{{ android_dev_test_run.stdout_lines }}"
+            msg: "{{ android_dev_test_runs.results | map(attribute='stdout_lines') | flatten }}"
       always:
         - name: Remove temporary test directory
           ansible.builtin.file:
