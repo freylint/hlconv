@@ -29,7 +29,8 @@
 # The null is safe because the derivation only forces the R wrapper inside a
 # `lib.optionalString`, and Nix is lazy.
 #
-# BOTH VERSIONS ARE PINNED. To move either one:
+# BOTH VERSIONS ARE PINNED. See ../../../../../../docs/upstream-pins.md for why.
+# To move either one:
 #
 #   quarto     nix store prefetch-file \
 #                https://github.com/quarto-dev/quarto-cli/releases/download/v<v>/quarto-<v>-linux-amd64.tar.gz
