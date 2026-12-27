@@ -1,0 +1,8 @@
+# Sets the runtime defaults documented in ../meta/argument_specs.yml.
+---
+android_dev_app: minimal-alarm
+android_dev_sdk_dir: ""
+android_dev_platform_version: "35"
+android_dev_build_tools_version: "35.0.0"
+android_dev_keystore_path: ""
+android_dev_serial: ""

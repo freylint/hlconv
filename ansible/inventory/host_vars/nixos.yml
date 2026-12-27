@@ -12,7 +12,7 @@ fleet_host:
       # Relative to ansible/roles/fleet/files/.
       module: users/gen.nix
       # Keep order stable to avoid shifting module import order.
-      features: [dev, gaming, ai, claude-code, communications, nvf, openclaw, vpn, sunshine, quarto]
+      features: [dev, gaming, ai, claude-code, communications, nvf, openclaw, vpn, sunshine, quarto, android-dev]
       requires: [sudo_nopasswd, linger, autologin]
 
     media:

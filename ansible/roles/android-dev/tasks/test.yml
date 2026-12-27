@@ -1,0 +1,100 @@
+# Run pure Java unit tests for an Android app; skips if no test/ folder exists.
+- name: Resolve test app directory
+  ansible.builtin.set_fact:
+    android_dev_resolved_test_app_dir: >-
+      {{ (repo_dir | realpath) ~ '/ansible/roles/android-dev/files/' ~ android_dev_app }}
+  check_mode: false
+
+- name: Check if test folder exists
+  ansible.builtin.stat:
+    path: "{{ android_dev_resolved_test_app_dir }}/test"
+  register: android_dev_test_dir_stat
+  check_mode: false
+
+- name: Skip when test folder does not exist
+  ansible.builtin.debug:
+    msg: >-
+      No test folder at {{ android_dev_resolved_test_app_dir }}/test; skipping tests.
+  when: not (android_dev_test_dir_stat.stat.exists | default(false))
+
+- name: Run pure Java unit tests
+  when: android_dev_test_dir_stat.stat.exists | default(false)
+  block:
+    - name: Find test Java files
+      ansible.builtin.find:
+        paths: "{{ android_dev_resolved_test_app_dir }}/test"
+        patterns: "*.java"
+        recurse: true
+      register: android_dev_test_files
+      check_mode: false
+
+    - name: Check required Java tools on PATH
+      ansible.builtin.shell:
+        cmd: "command -v {{ item }} || true"
+      loop: [javac, java]
+      register: android_dev_test_tools
+      changed_when: false
+      check_mode: false
+
+    - name: Assert Java tools are on PATH
+      ansible.builtin.assert:
+        that: item.stdout | length > 0
+        fail_msg: >-
+          {{ item.item }} is not on PATH. Enable the android-dev feature or
+          install JDK 17.
+        quiet: true
+      loop: "{{ android_dev_test_tools.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+
+    - name: Report dry run in check mode
+      ansible.builtin.debug:
+        msg: >-
+          dry run: skipped running {{ android_dev_test_files.files | length }}
+          test file(s) in {{ android_dev_resolved_test_app_dir }}/test
+      when: ansible_check_mode
+
+    - name: Compile and run unit tests
+      when: not ansible_check_mode and (android_dev_test_files.files | length > 0)
+      block:
+        - name: Create temporary test directory
+          ansible.builtin.tempfile:
+            state: directory
+            prefix: android-test-
+          register: android_dev_test_tmp
+          changed_when: false
+
+        - name: Create classes directory
+          ansible.builtin.file:
+            path: "{{ android_dev_test_tmp.path }}/classes"
+            state: directory
+            mode: "0755"
+
+        - name: Compile pure Java sources and tests
+          ansible.builtin.command:
+            argv: >-
+              {{ ['javac', '-d', android_dev_test_tmp.path ~ '/classes',
+                  android_dev_resolved_test_app_dir ~ '/src/com/hlconv/alarm/AlarmSchedule.java']
+                 + (android_dev_test_files.files | map(attribute='path') | sort | list) }}
+          changed_when: false
+
+        - name: Run AlarmScheduleTest
+          ansible.builtin.command:
+            argv:
+              - java
+              - -cp
+              - "{{ android_dev_test_tmp.path }}/classes"
+              - com.hlconv.alarm.AlarmScheduleTest
+          register: android_dev_test_run
+          changed_when: false
+
+        - name: Show test output
+          ansible.builtin.debug:
+            msg: "{{ android_dev_test_run.stdout_lines }}"
+      always:
+        - name: Remove temporary test directory
+          ansible.builtin.file:
+            path: "{{ android_dev_test_tmp.path }}"
+            state: absent
+          when: android_dev_test_tmp.path is defined
+          changed_when: false

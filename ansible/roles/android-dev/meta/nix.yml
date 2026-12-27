@@ -1,0 +1,7 @@
+# Graph metadata read by ../../fleet/tasks/graph/roles.yml.
+# Tests, builds, and installs local Android apps.
+tier: tooling
+composes: false
+
+# Must match tasks/*.yml, ./argument_specs.yml, and ../../../android-dev.yml.
+operations: [test, build, install]

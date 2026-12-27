@@ -1,0 +1,306 @@
+# Build and sign an Android APK directly into ./build/<app>.apk.
+- name: Resolve build paths
+  ansible.builtin.set_fact:
+    android_dev_resolved_app_dir: >-
+      {{ (repo_dir | realpath) ~ '/ansible/roles/android-dev/files/' ~ android_dev_app }}
+    android_dev_resolved_build_dir: "{{ (repo_dir | realpath) ~ '/build' }}"
+    android_dev_resolved_apk_file: >-
+      {{ (repo_dir | realpath) ~ '/build/' ~ android_dev_app ~ '.apk' }}
+    android_dev_resolved_keystore: >-
+      {{ (android_dev_keystore_path
+          if (android_dev_keystore_path | length > 0)
+          else '~/.android/debug.keystore') | expanduser }}
+  check_mode: false
+
+- name: Check that app manifest and res folder exist
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop:
+    - "{{ android_dev_resolved_app_dir }}/AndroidManifest.xml"
+    - "{{ android_dev_resolved_app_dir }}/res"
+    - "{{ android_dev_resolved_app_dir }}/src"
+  register: android_dev_app_stats
+  check_mode: false
+
+- name: Assert app source files exist
+  ansible.builtin.assert:
+    that: item.stat.exists | default(false)
+    fail_msg: "Missing required app path: {{ item.item }}"
+    quiet: true
+  loop: "{{ android_dev_app_stats.results }}"
+  loop_control:
+    label: "{{ item.item | basename }}"
+
+- name: Resolve Android SDK root
+  ansible.builtin.include_tasks: common/resolve-sdk.yml
+
+- name: Name SDK tool paths
+  ansible.builtin.set_fact:
+    android_dev_android_jar: >-
+      {{ android_dev_resolved_sdk_dir }}/platforms/android-{{ android_dev_platform_version }}/android.jar
+    android_dev_aapt2: >-
+      {{ android_dev_resolved_sdk_dir }}/build-tools/{{ android_dev_build_tools_version }}/aapt2
+    android_dev_d8: >-
+      {{ android_dev_resolved_sdk_dir }}/build-tools/{{ android_dev_build_tools_version }}/d8
+    android_dev_zipalign: >-
+      {{ android_dev_resolved_sdk_dir }}/build-tools/{{ android_dev_build_tools_version }}/zipalign
+    android_dev_apksigner: >-
+      {{ android_dev_resolved_sdk_dir }}/build-tools/{{ android_dev_build_tools_version }}/apksigner
+  check_mode: false
+
+- name: Check required host tools on PATH
+  ansible.builtin.shell:
+    cmd: "command -v {{ item }} || true"
+  loop: [javac, keytool, python3]
+  register: android_dev_host_tools
+  changed_when: false
+  check_mode: false
+
+- name: Assert required host tools are on PATH
+  ansible.builtin.assert:
+    that: item.stdout | length > 0
+    fail_msg: >-
+      {{ item.item }} is not on PATH. Enable the android-dev feature or run
+      inside the dev shell.
+    quiet: true
+  loop: "{{ android_dev_host_tools.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+
+- name: Check required Android SDK tools exist
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop:
+    - "{{ android_dev_android_jar }}"
+    - "{{ android_dev_aapt2 }}"
+    - "{{ android_dev_d8 }}"
+    - "{{ android_dev_zipalign }}"
+    - "{{ android_dev_apksigner }}"
+  register: android_dev_sdk_tool_stats
+  check_mode: false
+
+- name: Assert required Android SDK tools exist
+  ansible.builtin.assert:
+    that: item.stat.exists | default(false)
+    fail_msg: "Missing Android SDK file: {{ item.item }}"
+    quiet: true
+  loop: "{{ android_dev_sdk_tool_stats.results }}"
+  loop_control:
+    label: "{{ item.item | basename }}"
+
+- name: Report dry run in check mode
+  ansible.builtin.debug:
+    msg: >-
+      dry run: skipped building {{ android_dev_resolved_apk_file }} from
+      {{ android_dev_resolved_app_dir }}
+  when: ansible_check_mode
+
+- name: Compile, package, align, sign, and verify APK
+  when: not ansible_check_mode
+  block:
+    - name: Create temporary build directory
+      ansible.builtin.tempfile:
+        state: directory
+        prefix: android-build-
+      register: android_dev_build_tmp
+      changed_when: false
+
+    - name: Ensure ./build directory exists
+      ansible.builtin.file:
+        path: "{{ android_dev_resolved_build_dir }}"
+        state: directory
+        mode: "0755"
+
+    - name: Check if debug keystore exists
+      ansible.builtin.stat:
+        path: "{{ android_dev_resolved_keystore }}"
+      register: android_dev_keystore_stat
+
+    - name: Create debug keystore if missing
+      when: not (android_dev_keystore_stat.stat.exists | default(false))
+      block:
+        - name: Ensure keystore parent directory exists
+          ansible.builtin.file:
+            path: "{{ android_dev_resolved_keystore | dirname }}"
+            state: directory
+            mode: "0755"
+
+        - name: Generate debug keystore
+          ansible.builtin.command:
+            argv:
+              - keytool
+              - -genkeypair
+              - -keystore
+              - "{{ android_dev_resolved_keystore }}"
+              - -storepass
+              - android
+              - -alias
+              - androiddebugkey
+              - -keypass
+              - android
+              - -keyalg
+              - RSA
+              - -keysize
+              - "2048"
+              - -validity
+              - "10000"
+              - -dname
+              - "CN=Android Debug,O=Android,C=US"
+
+    - name: Create temp build subdirectories
+      ansible.builtin.file:
+        path: "{{ android_dev_build_tmp.path }}/{{ item }}"
+        state: directory
+        mode: "0755"
+      loop: [gen, classes, dex]
+
+    - name: Compile Android resources with aapt2
+      ansible.builtin.command:
+        argv:
+          - "{{ android_dev_aapt2 }}"
+          - compile
+          - --dir
+          - "{{ android_dev_resolved_app_dir }}/res"
+          - -o
+          - "{{ android_dev_build_tmp.path }}/res.zip"
+
+    - name: Link Android resources and generate R.java
+      ansible.builtin.command:
+        argv:
+          - "{{ android_dev_aapt2 }}"
+          - link
+          - -o
+          - "{{ android_dev_build_tmp.path }}/unaligned.apk"
+          - -I
+          - "{{ android_dev_android_jar }}"
+          - --manifest
+          - "{{ android_dev_resolved_app_dir }}/AndroidManifest.xml"
+          - --java
+          - "{{ android_dev_build_tmp.path }}/gen"
+          - --min-sdk-version
+          - "26"
+          - --target-sdk-version
+          - "{{ android_dev_platform_version }}"
+          - --version-code
+          - "1"
+          - --version-name
+          - "0.1.0"
+          - "{{ android_dev_build_tmp.path }}/res.zip"
+
+    - name: Find Java sources to compile
+      ansible.builtin.find:
+        paths:
+          - "{{ android_dev_resolved_app_dir }}/src"
+          - "{{ android_dev_build_tmp.path }}/gen"
+        patterns: "*.java"
+        recurse: true
+      register: android_dev_java_files
+
+    - name: Compile Java sources against android.jar
+      ansible.builtin.command:
+        argv: >-
+          {{ ['javac', '--release', '11',
+              '-classpath', android_dev_android_jar,
+              '-d', android_dev_build_tmp.path ~ '/classes']
+             + (android_dev_java_files.files | map(attribute='path') | sort | list) }}
+
+    - name: Find compiled .class files
+      ansible.builtin.find:
+        paths: "{{ android_dev_build_tmp.path }}/classes"
+        patterns: "*.class"
+        recurse: true
+      register: android_dev_class_files
+
+    - name: Convert class files to DEX with d8
+      ansible.builtin.command:
+        argv: >-
+          {{ [android_dev_d8, '--min-api', '26',
+              '--lib', android_dev_android_jar,
+              '--output', android_dev_build_tmp.path ~ '/dex']
+             + (android_dev_class_files.files | map(attribute='path') | sort | list) }}
+
+    - name: Add classes.dex to unaligned APK
+      ansible.builtin.command:
+        argv:
+          - python3
+          - -c
+          - |
+            import zipfile, sys
+            apk, dex = sys.argv[1], sys.argv[2]
+            with zipfile.ZipFile(apk, 'a', compression=zipfile.ZIP_DEFLATED) as zf:
+                zf.write(dex, 'classes.dex')
+          - "{{ android_dev_build_tmp.path }}/unaligned.apk"
+          - "{{ android_dev_build_tmp.path }}/dex/classes.dex"
+
+    - name: Align APK with zipalign
+      ansible.builtin.command:
+        argv:
+          - "{{ android_dev_zipalign }}"
+          - -p
+          - -f
+          - "4"
+          - "{{ android_dev_build_tmp.path }}/unaligned.apk"
+          - "{{ android_dev_build_tmp.path }}/aligned.apk"
+
+    - name: Sign APK into ./build
+      ansible.builtin.command:
+        argv:
+          - "{{ android_dev_apksigner }}"
+          - sign
+          - --v4-signing-enabled
+          - "false"
+          - --ks
+          - "{{ android_dev_resolved_keystore }}"
+          - --ks-key-alias
+          - androiddebugkey
+          - --ks-pass
+          - pass:android
+          - --key-pass
+          - pass:android
+          - --out
+          - "{{ android_dev_resolved_apk_file }}"
+          - "{{ android_dev_build_tmp.path }}/aligned.apk"
+
+    - name: Verify APK alignment
+      ansible.builtin.command:
+        argv:
+          - "{{ android_dev_zipalign }}"
+          - -c
+          - -v
+          - "4"
+          - "{{ android_dev_resolved_apk_file }}"
+      changed_when: false
+
+    - name: Verify APK signature
+      ansible.builtin.command:
+        argv:
+          - "{{ android_dev_apksigner }}"
+          - verify
+          - --print-certs
+          - "{{ android_dev_resolved_apk_file }}"
+      register: android_dev_verify_sig
+      changed_when: false
+
+    - name: Inspect APK badging with aapt2
+      ansible.builtin.command:
+        argv:
+          - "{{ android_dev_aapt2 }}"
+          - dump
+          - badging
+          - "{{ android_dev_resolved_apk_file }}"
+      register: android_dev_badging
+      changed_when: false
+
+    - name: Report built APK summary
+      ansible.builtin.debug:
+        msg:
+          - "apk: {{ android_dev_resolved_apk_file }}"
+          - "{{ android_dev_badging.stdout_lines | first | default('') }}"
+          - "{{ android_dev_verify_sig.stdout_lines | first | default('verified') }}"
+  always:
+    - name: Remove temporary build directory
+      ansible.builtin.file:
+        path: "{{ android_dev_build_tmp.path }}"
+        state: absent
+      when: android_dev_build_tmp.path is defined
+      changed_when: false

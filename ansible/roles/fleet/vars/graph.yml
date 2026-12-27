@@ -7,6 +7,7 @@ fleet_endpoint_playbooks:
   docs: ansible/docs.yml
   monorepo: ansible/monorepo.yml
   deadlock-modding: ansible/deadlock-modding.yml
+  android-dev: ansible/android-dev.yml
 
 # Check (13): allowlist of prose strings that look like relative paths.
 fleet_prose_paths:

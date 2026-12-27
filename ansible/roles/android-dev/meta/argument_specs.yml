@@ -1,0 +1,81 @@
+# Entry points and options for the android-dev role.
+---
+argument_specs:
+  main:
+    short_description: No default operation -- this role is entered by name
+    options: {}
+
+  test:
+    short_description: Run pure Java unit tests for a local Android app
+    options:
+      android_dev_app:
+        type: str
+        required: false
+        default: minimal-alarm
+        description: >-
+          App folder name under ansible/roles/android-dev/files/. Defaults to
+          minimal-alarm.
+
+  build:
+    short_description: Build and sign an Android APK directly into ./build
+    options:
+      android_dev_app:
+        type: str
+        required: false
+        default: minimal-alarm
+        description: >-
+          App folder name under ansible/roles/android-dev/files/ and APK base
+          name under ./build/. Defaults to minimal-alarm.
+      android_dev_sdk_dir:
+        type: str
+        required: false
+        default: ""
+        description: >-
+          Path to the Android SDK root. When empty, uses ANDROID_HOME,
+          ANDROID_SDK_ROOT, or auto-detects from sdkmanager on PATH.
+      android_dev_platform_version:
+        type: str
+        required: false
+        default: "35"
+        description: >-
+          Android SDK platform API level under platforms/android-<ver>.
+          Defaults to 35.
+      android_dev_build_tools_version:
+        type: str
+        required: false
+        default: "35.0.0"
+        description: >-
+          Android SDK build-tools version under build-tools/<ver>. Defaults to
+          35.0.0.
+      android_dev_keystore_path:
+        type: str
+        required: false
+        default: ""
+        description: >-
+          Path to the debug keystore for signing the APK. When empty, uses
+          ~/.android/debug.keystore and creates it if missing.
+
+  install:
+    short_description: Install a built APK onto a connected Android device with adb
+    options:
+      android_dev_app:
+        type: str
+        required: false
+        default: minimal-alarm
+        description: >-
+          App folder name whose built APK (./build/<app>.apk) will be
+          installed. Defaults to minimal-alarm.
+      android_dev_sdk_dir:
+        type: str
+        required: false
+        default: ""
+        description: >-
+          Path to the Android SDK root. When empty, uses ANDROID_HOME,
+          ANDROID_SDK_ROOT, or auto-detects from sdkmanager on PATH.
+      android_dev_serial:
+        type: str
+        required: false
+        default: ""
+        description: >-
+          Device serial passed to adb -s when more than one device is
+          connected. When empty, uses the single connected device.

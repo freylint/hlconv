@@ -1,0 +1,71 @@
+# Resolve Android SDK root from explicit var, env vars, or sdkmanager on PATH.
+- name: Resolve explicit android_dev_sdk_dir if set
+  ansible.builtin.set_fact:
+    android_dev_explicit_sdk_dir: >-
+      {{ '' if (android_dev_sdk_dir | length == 0) else
+         (android_dev_sdk_dir if android_dev_sdk_dir.startswith('/')
+          else ((repo_dir | realpath) ~ '/' ~ android_dev_sdk_dir)) }}
+  check_mode: false
+
+- name: Probe Android SDK location from env or sdkmanager
+  ansible.builtin.shell:
+    cmd: |
+      if [ -n "{{ android_dev_explicit_sdk_dir }}" ]; then
+        printf '%s' "{{ android_dev_explicit_sdk_dir }}"
+        exit 0
+      fi
+      if [ -n "${ANDROID_HOME:-}" ] && [ -d "${ANDROID_HOME}" ]; then
+        printf '%s' "${ANDROID_HOME}"
+        exit 0
+      fi
+      if [ -n "${ANDROID_SDK_ROOT:-}" ] && [ -d "${ANDROID_SDK_ROOT}" ]; then
+        printf '%s' "${ANDROID_SDK_ROOT}"
+        exit 0
+      fi
+      if sdk_bin=$(command -v sdkmanager 2>/dev/null); then
+        real_bin=$(readlink -f "$sdk_bin")
+        # real_bin is <sdk>/cmdline-tools/<ver>/bin/sdkmanager -> 4 levels up is <sdk>.
+        # Wait: 3 dirnames from bin/sdkmanager gives <sdk>/cmdline-tools; 4 dirnames gives <sdk>.
+        # Let's check: dirname(<sdk>/cmdline-tools/24.0/bin/sdkmanager) = .../bin (1)
+        # dirname(...) = .../24.0 (2)
+        # dirname(...) = .../cmdline-tools (3)
+        # dirname(...) = <sdk> (4)
+        # Wait: what if sdkmanager is in <sdk>/bin/sdkmanager (Nix wrapper)?
+        # In Nix, $out/bin/sdkmanager -> $out/libexec/android-sdk/cmdline-tools/24.0/bin/sdkmanager.
+        # readlink -f resolves to .../libexec/android-sdk/cmdline-tools/24.0/bin/sdkmanager.
+        # Walk up until we find platforms/ or cmdline-tools/.
+        d=$(dirname "$real_bin")
+        while [ "$d" != "/" ]; do
+          if [ -d "$d/platforms" ] && [ -d "$d/build-tools" ]; then
+            printf '%s' "$d"
+            exit 0
+          fi
+          d=$(dirname "$d")
+        done
+      fi
+  register: android_dev_sdk_probe
+  changed_when: false
+  check_mode: false
+
+- name: Set resolved Android SDK path
+  ansible.builtin.set_fact:
+    android_dev_resolved_sdk_dir: "{{ android_dev_sdk_probe.stdout | trim }}"
+  check_mode: false
+
+- name: Check that Android SDK directory exists
+  ansible.builtin.stat:
+    path: "{{ android_dev_resolved_sdk_dir }}"
+  register: android_dev_sdk_stat
+  check_mode: false
+  when: android_dev_resolved_sdk_dir | length > 0
+
+- name: Assert Android SDK is available
+  ansible.builtin.assert:
+    that:
+      - android_dev_resolved_sdk_dir | length > 0
+      - android_dev_sdk_stat.stat.exists | default(false)
+      - android_dev_sdk_stat.stat.isdir | default(false)
+    fail_msg: >-
+      Android SDK not found. Enable the android-dev feature in NixOS or pass
+      android_dev_sdk_dir.
+    quiet: true

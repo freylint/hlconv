@@ -1,0 +1,6 @@
+# Entry point has no default sequence; operations live in sibling task files.
+- name: This role is entered by operation
+  ansible.builtin.fail:
+    msg: >-
+      the android-dev role has no default operation. Enter it by name with
+      tasks_from: (test, build, install), or run ../../../android-dev.yml, which does.

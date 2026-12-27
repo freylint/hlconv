@@ -1,0 +1,45 @@
+# Test, build, and install local Android apps.
+#
+#   ansible-playbook android-dev.yml                  test and build minimal-alarm
+#   ansible-playbook android-dev.yml --check          dry run
+#   ansible-playbook android-dev.yml --tags test      run unit tests only
+#   ansible-playbook android-dev.yml --tags build     build APK into ./build/
+#   ansible-playbook android-dev.yml --tags install   install APK via adb
+#   ansible-doc -t role android-dev                   operations and options
+---
+- name: Run pure Java unit tests
+  hosts: control
+  gather_facts: false
+  tags: [test]
+  tasks:
+    - name: Test
+      ansible.builtin.include_role:
+        name: android-dev
+        tasks_from: test
+        apply:
+          tags: [test]
+
+- name: Build Android APK into ./build
+  hosts: control
+  gather_facts: false
+  tags: [build]
+  tasks:
+    - name: Build
+      ansible.builtin.include_role:
+        name: android-dev
+        tasks_from: build
+        apply:
+          tags: [build]
+
+# Tagged `never` so the default run only tests and builds.
+- name: Install built APK onto a connected device
+  hosts: control
+  gather_facts: false
+  tags: [never, install]
+  tasks:
+    - name: Install
+      ansible.builtin.include_role:
+        name: android-dev
+        tasks_from: install
+        apply:
+          tags: [install]

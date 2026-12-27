@@ -1,0 +1,98 @@
+# Install a built APK onto a connected Android device via adb; skips if none is ready.
+- name: Resolve APK path
+  ansible.builtin.set_fact:
+    android_dev_resolved_apk_file: >-
+      {{ (repo_dir | realpath) ~ '/build/' ~ android_dev_app ~ '.apk' }}
+  check_mode: false
+
+- name: Check that built APK exists
+  ansible.builtin.stat:
+    path: "{{ android_dev_resolved_apk_file }}"
+  register: android_dev_apk_stat
+  check_mode: false
+
+- name: Assert built APK exists
+  ansible.builtin.assert:
+    that: android_dev_apk_stat.stat.exists | default(false)
+    fail_msg: >-
+      APK not found at {{ android_dev_resolved_apk_file }}. Run
+      ansible-playbook android-dev.yml --tags build first.
+    quiet: true
+
+- name: Resolve Android SDK root
+  ansible.builtin.include_tasks: common/resolve-sdk.yml
+
+- name: Check adb binary in SDK platform-tools
+  ansible.builtin.stat:
+    path: "{{ android_dev_resolved_sdk_dir }}/platform-tools/adb"
+  register: android_dev_adb_stat
+  check_mode: false
+
+- name: Assert adb exists
+  ansible.builtin.assert:
+    that: android_dev_adb_stat.stat.exists | default(false)
+    fail_msg: >-
+      adb not found at {{ android_dev_resolved_sdk_dir }}/platform-tools/adb.
+    quiet: true
+
+- name: List connected adb devices
+  ansible.builtin.command:
+    argv:
+      - "{{ android_dev_resolved_sdk_dir }}/platform-tools/adb"
+      - devices
+  register: android_dev_adb_devices
+  changed_when: false
+  check_mode: false
+
+- name: Parse ready devices from adb output
+  ansible.builtin.set_fact:
+    android_dev_ready_devices: >-
+      {%- set out = [] -%}
+      {%- for line in android_dev_adb_devices.stdout_lines[1:] -%}
+      {%- set parts = line.split() -%}
+      {%- if parts | length >= 2 and parts[1] == 'device' -%}
+      {%- set _ = out.append(parts[0]) -%}
+      {%- endif -%}
+      {%- endfor -%}
+      {{ out }}
+  check_mode: false
+
+- name: Skip install when no ready device is connected
+  ansible.builtin.debug:
+    msg: >-
+      No ready adb device connected; skipping install of
+      {{ android_dev_resolved_apk_file }}.
+  when: android_dev_ready_devices | length == 0
+
+- name: Install APK onto connected device
+  when: android_dev_ready_devices | length > 0
+  block:
+    - name: Require android_dev_serial when multiple devices are connected
+      ansible.builtin.assert:
+        that: >-
+          android_dev_serial | length > 0 or (android_dev_ready_devices | length == 1)
+        fail_msg: >-
+          Multiple adb devices connected ({{ android_dev_ready_devices | join(', ') }}).
+          Pass -e android_dev_serial=<serial>.
+        quiet: true
+
+    - name: Report dry run in check mode
+      ansible.builtin.debug:
+        msg: >-
+          dry run: skipped installing {{ android_dev_resolved_apk_file }} onto
+          {{ android_dev_serial if (android_dev_serial | length > 0) else android_dev_ready_devices[0] }}
+      when: ansible_check_mode
+
+    - name: Install APK with adb
+      when: not ansible_check_mode
+      ansible.builtin.command:
+        argv: >-
+          {{ [android_dev_resolved_sdk_dir ~ '/platform-tools/adb']
+             + (['-s', android_dev_serial] if (android_dev_serial | length > 0) else [])
+             + ['install', '-r', android_dev_resolved_apk_file] }}
+      register: android_dev_install_out
+
+    - name: Show adb install output
+      when: not ansible_check_mode
+      ansible.builtin.debug:
+        msg: "{{ android_dev_install_out.stdout_lines }}"

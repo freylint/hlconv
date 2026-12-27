@@ -34,6 +34,7 @@
     # (check `openclaw.meta.knownVulnerabilities` before bumping).
     nixpkgsConfig = {
       allowUnfree = true;
+      android_sdk.accept_license = true;
       permittedInsecurePackages = [
         "openclaw-2026.10.5"
       ];

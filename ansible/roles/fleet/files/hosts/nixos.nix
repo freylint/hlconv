@@ -171,6 +171,7 @@ in {
         ../features/sunshine/home.nix
         ../features/quarto/home.nix
         ../features/deadlock-modding/home.nix
+        ../features/android-dev/home.nix
       ];
       # Match system.stateVersion above.
       home.stateVersion = "26.05";
