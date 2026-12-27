@@ -1,0 +1,3 @@
+# Keep local research reports on disk and out of git.
+*
+!.gitignore
