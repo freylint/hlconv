@@ -24,16 +24,7 @@
       fi
       if sdk_bin=$(command -v sdkmanager 2>/dev/null); then
         real_bin=$(readlink -f "$sdk_bin")
-        # real_bin is <sdk>/cmdline-tools/<ver>/bin/sdkmanager -> 4 levels up is <sdk>.
-        # Wait: 3 dirnames from bin/sdkmanager gives <sdk>/cmdline-tools; 4 dirnames gives <sdk>.
-        # Let's check: dirname(<sdk>/cmdline-tools/24.0/bin/sdkmanager) = .../bin (1)
-        # dirname(...) = .../24.0 (2)
-        # dirname(...) = .../cmdline-tools (3)
-        # dirname(...) = <sdk> (4)
-        # Wait: what if sdkmanager is in <sdk>/bin/sdkmanager (Nix wrapper)?
-        # In Nix, $out/bin/sdkmanager -> $out/libexec/android-sdk/cmdline-tools/24.0/bin/sdkmanager.
-        # readlink -f resolves to .../libexec/android-sdk/cmdline-tools/24.0/bin/sdkmanager.
-        # Walk up until we find platforms/ or cmdline-tools/.
+        # Walk up from sdkmanager until we reach the SDK root (platforms/ and build-tools/).
         d=$(dirname "$real_bin")
         while [ "$d" != "/" ]; do
           if [ -d "$d/platforms" ] && [ -d "$d/build-tools" ]; then
