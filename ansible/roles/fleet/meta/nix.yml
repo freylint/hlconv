@@ -1,34 +1,7 @@
-# ../tasks/graph/roles.yml reads this file. Ansible's own role machinery
-# does not.
-#
-# This file's one claim is `composes: false`, and it has now pointed every way
-# round. It started false, became true when Ansible took over rendering a host
-# target from YAML, and is false again because that rendering is gone.
-#
-# Composing one system is Nix's job. Each ../files/hosts/<name>.nix is an
-# authored NixOS module: it imports the systems it is built from and sets its
-# own options, the way any NixOS configuration does. There is no template, no
-# capability bus, no tiers and no YAML for one to read.
-#
-# What this role does now is choose one of the flake's own nixosConfigurations
-# and activate it. ../tasks/check.yml reads the NAMES and nothing else;
-# ../tasks/switch.yml asks again and refuses a name the flake does not have.
-#
-# The graph checks' check (3) holds this line against the files both ways, so
-# `composes: false` with no templates/ is an error and so is `composes: false`
-# beside a template that renders a .nix. That check is what caught this line
-# when the template went.
-#
-# What the old arrangement bought was a small review: `git diff` on a generated
-# ../files/hosts/<name>.nix showed what a YAML edit did to THAT machine. What
-# it cost was the same facts in two languages, a generated file that looked
-# authored, and 853 lines of Ansible to keep the two in step. The diff is now
-# on the authored file itself.
+# Graph metadata read by ../tasks/graph/roles.yml.
+# `composes: false` because NixOS modules in ../files/hosts/ are authored directly.
 tier: orchestration
 composes: false
 
-# ../tasks/graph/operations.yml holds this list against the task files on disk,
-# the entry points in meta/argument_specs.yml, and the tasks_from: names in
-# ../../../playbook.yml. So an operation that is in three of those four
-# places is an error, rather than a half-wired command.
+# Must match tasks/*.yml, ./argument_specs.yml, and ../../../playbook.yml.
 operations: [check, secrets, switch, health, install]

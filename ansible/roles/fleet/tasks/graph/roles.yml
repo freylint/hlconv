@@ -1,13 +1,5 @@
-# (2) a role that depends on a role which does not exist, (3) a `composes:`
-# line that disagrees with the role's own files, and (6) the set of roles.
-#
-# Tier declarations live in meta/nix.yml, not meta/main.yml. Ansible checks
-# main.yml against a closed schema and refuses a role with an unknown top-level
-# key:
-#   ERROR! Unexpected key in role meta: nix
-# So a custom block there breaks `ansible-playbook` outright, even
-# --syntax-check. Dependencies still come from main.yml, which is where Ansible
-# reads them.
+# Checks (2), (3), and (6): role metadata, dependencies, and no `.nix.j2` templates.
+# Tier declarations live in meta/nix.yml because Ansible rejects unknown keys in meta/main.yml.
 - name: Find the roles
   ansible.builtin.find:
     paths: "{{ repo_dir }}/ansible/roles"
@@ -62,8 +54,7 @@
     quiet: true
   loop: "{{ fleet_role_meta.keys() | sort(case_sensitive=true) }}"
 
-# (6) the roles on disk are exactly the ones a playbook can reach. See
-# ../../vars/graph.yml for why this is a closed map rather than a count.
+# Check (6): roles on disk must match `fleet_endpoint_playbooks` in ../../vars/graph.yml.
 - name: The roles on disk are exactly the ones a playbook reaches
   ansible.builtin.assert:
     that: "fleet_role_meta.keys() | sort(case_sensitive=true) | list == fleet_endpoint_playbooks.keys() | sort(case_sensitive=true) | list"
@@ -78,19 +69,7 @@
       {{ fleet_role_meta.keys() | length }} role(s), each with a playbook that
       reaches it
 
-# What used to live here: check (2)'s flipped-tier-dependency test, a tier
-# order map, and a comparison that refused a downward edge. It could not fire.
-# All three roles declare `dependencies: []`, each on purpose, and each says so
-# in its own meta/main.yml. An edge would pull the other role's tasks into this
-# role's run under this role's tag rules, which for cicd or docs means a second
-# path to a switch. With no edge anywhere, a tier comparison has nothing to
-# compare, and the loop below is still all that can fire.
-#
-# So the condition for bringing it back is sharp: the day any role declares a
-# real dependency, restore it. An edge from tier 1 to tier 5 is the hierarchy
-# turned upside down, and nothing else looks for one.
-# A dependency is written either as a role NAME or as a mapping with a `role:`
-# key. Ansible takes both, so both are flattened to a name here.
+# Flatten dependencies (strings or `{role: ...}` mappings) to role names.
 - name: Name every dependency
   ansible.builtin.set_fact:
     fleet_role_deps: >-
@@ -113,16 +92,7 @@
     quiet: true
   loop: "{{ fleet_role_meta.keys() | sort(case_sensitive=true) }}"
 
-# (3) no role renders .nix into the flake, and `composes:` says so.
-#
-# Ansible templating is being removed. A role may not hold a .nix.j2, and so
-# `composes:` can only be false. The flake's Nix is hand-written, and Nix does
-# the composing.
-#
-# Only for a role that HAS a templates/ directory. `find` warns rather than
-# fails on a path that is not there, and a warning in a gate is noise that
-# teaches an operator to skim. A role with no templates/ has no templates,
-# which is what `| default([])` below says.
+# Check (3): no role may contain `.nix.j2` templates.
 - name: Look for each role's templates
   ansible.builtin.find:
     paths: "{{ repo_dir }}/ansible/roles/{{ item }}/templates"

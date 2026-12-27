@@ -1,8 +1,5 @@
-# The gate that runs after a switch. `serial: 1` in the playbook, plus a
-# failure here, stops a bad generation from reaching the rest of the fleet.
-#
-# Both reads carry `check_mode: false`. If they get skipped, they register no
-# stdout, and the assert below reads '' as a failed system.
+# Post-switch health gate; `serial: 1` stops the fleet on the first failure.
+# `check_mode: false` keeps reads running under `--check`.
 - name: systemd reports no failed units
   ansible.builtin.command:
     cmd: systemctl is-system-running
@@ -19,19 +16,7 @@
   failed_when: false
   check_mode: false
 
-# The `failed_when: false` above is there because
-# `systemctl is-system-running` exits non-zero on a DEGRADED system. On such a
-# system that exit code IS the answer, so Ansible should not treat it as an
-# error. But it also hides the command producing nothing at all, and then the
-# gate read '' as a state:
-#
-#   nixos is '' after switching. Failed units: none reported
-#
-# That message describes nothing and names no cause. systemd always prints a
-# state word when it answers, so empty stdout means the command did not run.
-# ../../cicd/tasks/format.yml needs the same distinction, and says so where it
-# resolves its formatters: a tool that could not start says nothing about the
-# thing it was asked to judge.
+# `systemctl is-system-running` exits non-zero on degraded, so check stdout directly.
 - name: systemctl answered at all
   ansible.builtin.assert:
     that: sysrun.stdout | length > 0

@@ -1,36 +1,9 @@
-# The composer's constants, in exactly one place.
-#
-# This is role `vars/`, not `defaults/`, on purpose. Nothing outside this role
-# may override any of it. A schema an operator could loosen from the command
-# line is not a closed schema, and a default an operator could change is a
-# second place that default lives. ../defaults/main.yml holds the things an
-# operator IS meant to set.
-#
-# All of this used to be module-level constants in bin/compile_manifest.py.
-# They are role vars now.
+# Role-private constants (not overridable from extra vars like defaults/).
 ---
-# Where the fleet's own files are. There is ONE declaration of the flake's
-# location, `flake_subdir` in ../../../inventory/hosts.yml, and the graph
-# checks compare it against the directory of the one tracked flake.lock. This role's directory is that flake's parent, so it is derived here
-# rather than written down a second time.
+# Parent of `flake_subdir` from ../../../inventory/hosts.yml.
 fleet_role_subdir: "{{ flake_subdir | dirname }}"
 
-# The four files the composer reads, named the way a reader of the repo would
-# type them. These strings also reach the generated composer: a capability's
-# `_file` is this path, so a reader of an evaluation error lands on the file
-# that authored the grant.
-# What the composer needed is gone with it: the YAML it read, the schemas it
-# validated against, the unit layouts it resolved, and the directory it
-# rendered into. A configuration is an authored NixOS module under the flake's
-# hosts/ now, and this role reads nothing about one except its name.
-
-# The two keys the composer reads out of Ansible's own files, and the one place
-# each may be written. Writing either in the wrong file was measured SILENT:
-# `fleet_policy:` in host_vars/nixos.yml compiled clean with the policy
-# unchanged, and `fleet_host:` in group_vars/all.yml did the same. The data
-# just vanished.
-
-# Capabilities that name one person and so cannot be shared.
+# Capabilities that name one person and cannot be shared.
 fleet_single_requester:
   autologin: >-
     it names one user in a generated drop-in and cannot be shared; two

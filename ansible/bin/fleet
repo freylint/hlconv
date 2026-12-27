@@ -20,47 +20,13 @@
 #
 # Nothing is applied until an operation other than check or doc is named.
 #
-# Here is what this adds over a bare `ansible-playbook --tags`. All of it was
-# MEASURED while the ten endpoint designs were scored:
-#
-#   * an unknown operation is refused BY NAME before Ansible starts. A typo in
-#     a tag, like `--tags swtich`, runs a playbook that does nothing and EXITS
-#     0, which is the worst thing a deploy command can do.
-#   * the operation list is read from roles/fleet/tasks, so the DISPATCH cannot
-#     disagree about which operations exist. The usage table above is still
-#     written by hand, so it can, and `fleet ops` is the one to trust. What it
-#     can no longer do is disagree with ITSELF: the table used to be written
-#     twice, once here and once in a heredoc inside usage(), and the two had
-#     already drifted -- this copy was missing `secrets` and `health`
-#     altogether. usage() prints this block now, the way ../../install.sh
-#     prints its own.
-#   * the script fills in the flags you must not forget: --tags install for the
-#     path that destroys data, and --limit for one host.
-#   * naming a host does not switch the gate off. The gate is its own play, on
-#     the `control` group, so a bare `--limit nixos` matched none of its hosts.
-#     Ansible printed `skipping: no hosts matched` and went on to the switch,
-#     UNGATED, and EXIT 0. So every operation addresses both at once,
-#     `control:<host>`, not the host alone. Tags pick which TASKS run, --limit
-#     picks which HOSTS a play gets, and a play with no hosts runs no tasks,
-#     whatever its tags say.
-#
-# Keeping a plain script in the repo, next to the Nix wrapper, lets a checkout
-# run it with nothing installed but ansible. The flake's `fleet` package WRAPS
-# THIS FILE instead of saying it all again.
+# Rejects unknown operations before Ansible starts and derives the list from
+# roles/fleet/tasks so typos cannot silently exit 0.
 set -euo pipefail
 
-# FLEET_DIR has to be obeyed, and it has to mean the same thing here as in the
-# flake's `fleet` wrapper (see flake.nix, fleetCli), which execs this file.
-# Over there it was MEASURED quietly ignoring a wrong value: FLEET_DIR=/tmp
-# listed the operations and exited 0, against a different inventory than the
-# one named. The same fallback used to be here. A deploy command that runs
-# against an inventory you did not ask for is the worst thing that can happen,
-# so a bad FLEET_DIR is an error on both paths.
+# Fail on an invalid FLEET_DIR instead of falling back to another checkout.
 here=$(dirname -- "${BASH_SOURCE[0]}")
-# This file's own path, absolute, resolved BEFORE the `cd` below. usage() reads
-# the header out of it, and a relative $0 stops resolving the moment we cd:
-# measured, `fleet -h` from the repo root gave
-#   sed: can't read ansible/bin/fleet: No such file or directory
+# Resolve this script's absolute path before `cd` so usage() can still read it.
 self=$(cd -- "$here" && pwd)/${BASH_SOURCE[0]##*/}
 if [[ -n ${FLEET_DIR:-} ]]; then
   if [[ ! -f $FLEET_DIR/ansible/playbook.yml ]]; then
@@ -80,24 +46,11 @@ cd "$root/ansible"
 ops() { basename -s .yml -a roles/fleet/tasks/*.yml | grep -v '^main$' | sort; }
 
 usage() {
-  # The one copy of the table is the header of this file. `sed` lifts it back
-  # out and strips the comment marker, which is exactly what ../../install.sh
-  # does with its own. Stdout, not stderr: `fleet -h` is an answer, and the
-  # caller that is reporting an ERROR redirects it below.
+  # Print the header usage block to stdout (callers redirect on error).
   sed -n '/^# Usage:/,/^# Nothing is applied/s/^# \{0,1\}//p' "$self"
 }
 
-# A `--` in front means "use the default operation, and the rest is for
-# ansible-playbook", as in `fleet -- --check`. The table above has described it
-# from the start, and it was broken from the start. `op=${1:-…}` read the `--`
-# itself as the operation name, so the one form that exists to pass a flag to
-# the whole fleet gave
-#
-#   fleet: no such operation: --        exit 64
-#
-# That is the same shape as the typo'd-tag failure this script exists to stop,
-# except this one was in the usage text. Checked by running
-# `fleet -- --list-tags`, which proves the parse without deploying anything.
+# Leading `--` selects the default `deploy` operation and passes the rest to Ansible.
 if [[ ${1:-} == -- ]]; then
   op=deploy
   shift
@@ -106,16 +59,8 @@ else
   shift || true
 fi
 
-# A plain word after the operation is a host. Anything starting with - is for
-# ansible-playbook. (The test is `!= -*`, not `!= --*`: the first version of
-# this parser read `-e k=v` as a host name and passed `--limit -e` to Ansible.)
-#
-# The pattern is `control:<host>`, not a bare `<host>`. It covers both, so the
-# gate play still has a host to run on. That keeps `fleet switch nixos` gated,
-# and it keeps the `fleet` fact the gate publishes in range for the operations
-# that read it (install reads hostvars['localhost'].fleet). Both deploy plays
-# say `hosts: all:!control`, so widening the pattern cannot turn the control
-# node into a deploy target.
+# A non-flag argument after the operation is a host name.
+# Include `control` in --limit so the gate play still runs.
 limit=()
 if [[ ${1:-} != "" && ${1:-} != -* ]]; then
   limit=(--limit "control:$1")
@@ -144,11 +89,5 @@ case $op in
     fi
     ;;
 esac
-
-# What is NOT here any more: a guard refusing `fleet install` with no host.
-# That check only ever protected a run that came through this script, so
-# `ansible-playbook playbook.yml --tags install` walked straight past it. It is
-# the first assertion in roles/fleet/tasks/install.yml now, in the operation
-# that does the damage, where it covers every way in.
 
 exec ansible-playbook playbook.yml "${tags[@]}" "${limit[@]}" "$@"

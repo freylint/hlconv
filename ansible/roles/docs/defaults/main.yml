@@ -1,24 +1,11 @@
-# This is NOT a second copy of the `default:` key in
-# ../meta/argument_specs.yml. This is the thing that actually SETS the
-# variable. An argument spec checks and documents. It does not put a value into
-# the role's scope. So the spec keeps its `default:`, which is what
-# `ansible-doc -t role docs` prints, and the value lives here, where Ansible
-# reads it. Both carry it, on purpose. The measurement behind that rule, with
-# the error a spec-only default produces, is written down once, in
-# ../../cicd/defaults/main.yml.
+# Default variables for the docs role.
+# Kept here because argument_specs.yml validates defaults without setting them.
 ---
-# Empty is the honest default here, not an option being held back. Every form
-# of this operation only reads. `["-L", "2"]` limits the depth. See
-# ../meta/argument_specs.yml.
+# Extra flags for `tree` (empty lists the full tracked repo).
 docs_tree_args: []
 
-# The documents `render` builds. One entry today, and it is a path relative to
-# the work tree rather than to this file, because that is what the operation
-# hands quarto after it cds to the work tree.
+# Quarto documents to render, relative to the repo root.
 docs_render_sources:
   - ansible/roles/docs/files/journal/journal.qmd
-# Nothing extra by default. The output directory is NOT here: it is fixed at
-# ./build by ../tasks/render.yml, because ../../../../AGENTS.md decides it and
-# an operator talking it out of that would put build output somewhere nothing
-# ignores.
+# Extra flags for `quarto render` (output dir is fixed to ./build).
 docs_render_args: []

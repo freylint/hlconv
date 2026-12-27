@@ -1,50 +1,6 @@
-# The first install onto a machine that does not run this flake yet.
-#
-#   !! THIS WIPES THE TARGET DISK !!
-#
-# This is separate from `switch` because it can do far more damage. `switch`
-# activates a new generation on a running NixOS host. This one kexecs into an
-# installer and repartitions. Running it by accident on a live host destroys
-# that host, so all three ways in are deliberate. Its play is tagged `never`,
-# it refuses to address the whole fleet without a host (the first assert
-# below), and it asks before destroying anything.
-#
-# It does not decide the partition layout. That comes from `fleet_host.disk` in
-# ../../../inventory/host_vars/<name>.yml, read through disko and evaluated
-# with the rest of the config. So `nix eval` can show you what it will do
-# before anything is destroyed. The role before this one generated a disk.nix
-# next to flake.nix, committed it, and copied it to the target. Nothing ever
-# imported it, so the layout it described never happened.
-#
-# `fleet_host_has_disk` and `fleet_host_disk_device` come from the gate's
-# `fleet` fact, through `| default(false)` and `| default('')`. That default
-# squashes two states that need different answers:
-#
-#   the gate ran, and this host really has no `disk`   -> the assert below
-#   the gate did not run, so the fact is undefined     -> ALSO used to be the
-#                                                         assert below, saying
-#                                                         the host declares no
-#                                                         disk
-#
-# The second one is a lie for a host whose spec does declare a disk, and it
-# sends the reader off to edit a file that is already right. The usual cause is
-# `--skip-tags check`, which is the documented way to skip the gate. That is
-# exactly when install must not guess.
-# One host at a time, named. This used to be a guard in ../../../bin/fleet:
-#
-#   fleet: install names one host: fleet install <host>
-#          (it wipes that host's disk, so it will not address the fleet)
-#
-# It sits here instead, in the operation that does the damage, for two reasons.
-# The CLI's copy could only protect a run that went THROUGH the CLI, so
-# `ansible-playbook playbook.yml --tags install` walked straight past it. And a
-# guard on an operation belongs to the operation: this is the only file that
-# knows what install costs.
-#
-# `ansible_limit` is the --limit the run was given. The CLI builds
-# `control:<host>` from the host named on its command line, so a named host
-# arrives here as a limit with that host in it. No limit at all means this play
-# got every host in the fleet.
+# First install onto a blank machine via nixos-anywhere (WIPES THE TARGET DISK).
+# Requires `--limit control:<host>` and interactive confirmation unless
+# `fleet_install_assume_yes` is true.
 - name: This run names one host
   ansible.builtin.assert:
     that: ansible_limit | default('') | length > 0
@@ -53,10 +9,7 @@
       `--limit control:<host>` if you are driving ansible-playbook yourself. It
       wipes that host's disk, so it will not address the fleet. This play
       matched {{ ansible_play_hosts_all | length }} host(s).
-    # `| default` on BOTH messages, not just the one that is about to be
-    # printed. Ansible resolves fail_msg and success_msg before it evaluates
-    # `that`, so a bare `ansible_limit` here turned the refusal into
-    # "'ansible_limit' is undefined" -- a loud failure about the wrong thing.
+    # Guard both messages with `| default` since Ansible renders both before `that`.
     success_msg: "install is limited to {{ ansible_limit | default('(none)') }}"
 
 - name: The gate published the fleet's description of itself
@@ -83,26 +36,10 @@
   ansible.builtin.command:
     cmd: test -d /sys/firmware/efi
   changed_when: false
-  # This is a read, so it runs under --check too. Without that, it was the one
-  # guard a dry run of this operation quietly skipped. Measured:
-  # `fleet install <host> -- --check` printed `skipping` for it and moved on to
-  # the next assertion.
+  # Run under --check so dry runs still verify UEFI boot.
   check_mode: false
 
-# nixos-anywhere kexecs into an installer, and that installer has to fit in
-# RAM.
-#
-# Use `ansible_facts['memtotal_mb']`, not the top-level `ansible_memtotal_mb`.
-# Handing facts out as bare variables is deprecated and goes away in
-# ansible-core 2.24. This run reported that twice:
-#
-#   [DEPRECATION WARNING]: INJECT_FACTS_AS_VARS default to `True` is deprecated
-#
-# This is the only gathered fact the fleet reads. The other `ansible_*` names
-# in these files, which are ansible_check_mode, ansible_run_tags,
-# ansible_host, ansible_user and ansible_playbook_python, are magic and
-# connection variables rather than gathered facts, so the change does not touch
-# them.
+# kexec installer runs in RAM; read `ansible_facts['memtotal_mb']` directly.
 - name: Target has enough memory to kexec an installer
   ansible.builtin.assert:
     that: ansible_facts['memtotal_mb'] | int >= 1500
@@ -146,6 +83,5 @@
       {{ '--extra-files ' + fleet_install_extra_files if fleet_install_extra_files is defined else '' }}
   delegate_to: localhost
   become: false
-  # It reboots the target into the new system. Nothing about it can be run
-  # twice safely, and there is nothing to compare afterwards.
+  # Reboots the target into the new system; not idempotent.
   changed_when: true

@@ -3,24 +3,12 @@ _: {
   users.users."media" = {
     isNormalUser = true;
     description = "media";
-    # An empty hash means you log in by pressing Enter. No password is set.
+    # Empty hash lets the user log in with Enter (no password).
     hashedPassword = "";
     extraGroups = [];
   };
 
-  # This file sets nothing that belongs to this account alone. The shared
-  # home-manager module in ./default.nix carries the shared theme, the cursor
-  # and the terminal, plus stateVersion. Firefox comes from
-  # programs.firefox in ../systems/base.nix, which puts it in the system
-  # profile for every account. A per-user pkgs.firefox here would hide that one
-  # behind an unwrapped copy, so no uBlock, no Bitwarden, and none of the memory
-  # preferences set there.
-  #
-  # The `vpn` feature is the one exception, and even that is not declared in
-  # this file. The account turns it on in
-  # ../../../../inventory/host_vars/nixos.yml, and the composer imports
-  # ../features/vpn/home.nix into this user. So the one package it has beyond
-  # the system profile is still declared where every other account's features
-  # are.
+  # Uses shared ./default.nix settings and system Firefox from ../systems/base.nix;
+  # per-account feature imports (like vpn) live in ../hosts/nixos.nix.
   home-manager.users."media" = {};
 }

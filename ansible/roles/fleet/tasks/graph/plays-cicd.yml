@@ -1,7 +1,4 @@
-# (16)'s one assertion that is not about a shape three roles share: `deploy`
-# switches a live machine, so it gets the same rule as the fleet's `install`,
-# which wipes a disk. A cost you cannot take back must not sit in the default
-# run.
+# Check (16): `cicd` `deploy` switches this machine, so its play must be tagged `never`.
 - name: The play that switches this machine is tagged `never`
   ansible.builtin.assert:
     that: >-

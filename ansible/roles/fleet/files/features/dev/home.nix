@@ -1,8 +1,6 @@
-# Dev toolchains, which here means Python, Rust, Node.js and C/C++, plus VS
-# Code. This is a home-manager module, imported by the users who need them.
+# Dev toolchains (Python, Rust, Node.js, C/C++) and VS Code.
 {pkgs, ...}: let
-  # Breeze Dark, the palette this fleet looks like. The terminal in
-  # ../../users/default.nix uses two of these same colours.
+  # Breeze Dark palette (matches ../../users/default.nix).
   breeze = {
     # Window background: title bars, menus, side panels.
     window = "#31363b";
@@ -30,19 +28,8 @@
     yellow = "#fdbc4b";
   };
 
-  # One VS Code textMate rule: the scopes it matches, a colour, and sometimes a
-  # fontStyle. These four build the rule so the table below can be a table.
-  #
-  # Written out as attrsets, the 25 rules came to 120 lines, and four fifths of
-  # that was the same three keys over and over. What a reader wants from a
-  # theme is the scope-to-colour mapping, one row per rule, which is what it is
-  # now. The value is the same either way: `settings.foreground = x` and
-  # `settings = {foreground = x;}` are one expression in Nix.
-  #
-  # `style` is for a rule that sets no colour at all, only bold or italic.
-  # markup.bold and markup.italic are the two, and they must not name a
-  # foreground, because markdown emphasis keeps the colour of the text around
-  # it.
+  # Helpers to build VS Code TextMate rules cleanly; `style` omits foreground so
+  # bold/italic keeps surrounding text colour.
   tok = scope: foreground: {
     inherit scope;
     settings = {inherit foreground;};
@@ -60,12 +47,7 @@
   };
 in {
   home.packages = with pkgs; [
-    # Nix tools, shared by VS Code and Neovim. nvf wraps its own copies for
-    # Neovim, so these put them on PATH for everything else. Neovim itself is
-    # not here. ../nvf/home.nix installs a configured one that also owns
-    # bin/nvim, bin/vi and bin/vim in the profile, so a second plain copy was
-    # weight nothing could reach. git comes from environment.systemPackages in
-    # ../../systems/base.nix, which every account already gets.
+    # Nix tools (Neovim comes from ../nvf/home.nix; git from ../../systems/base.nix).
     nil
     alejandra
 
@@ -95,10 +77,7 @@ in {
     pkg-config
   ];
 
-  # VS Code. It is unfree, and allowUnfree is set in ../../systems/base.nix.
-  # It is declared here rather than in home.packages so the settings are part
-  # of the flake. That makes ~/.config/Code/User/settings.json a read-only
-  # symlink, so every setting goes below, not in the GUI.
+  # Unfree (allowUnfree in ../../systems/base.nix); settings.json is managed here.
   programs.vscode = {
     enable = true;
 
@@ -109,36 +88,23 @@ in {
       ];
 
       userSettings = {
-        # nix-ide ships no server or formatter of its own, and it defaults to
-        # nixd and nixfmt. So point it at the nil and alejandra pair above.
-        # Alejandra is also nvf's formatter and the flake's `formatter` output,
-        # so a save here, a save in Neovim and `nix fmt` all produce the same
-        # text.
+        # Point nix-ide at nil and alejandra to match nvf and `nix fmt`.
         "nix.enableLanguageServer" = true;
         "nix.serverPath" = "nil";
         "nix.formatterPath" = "alejandra";
 
         "claudeCode.preferredLocation" = "panel";
 
-        # The minimap repeats what the scrollbar already shows, and it eats
-        # editor width.
+        # Hide the minimap to leave more width for code.
         "editor.minimap.enabled" = false;
 
-        # Breeze Dark, to match the session theme and the foot colours in
-        # ../../users/default.nix. Nixpkgs has no Breeze extension worth
-        # using, so the palette is spelled out here. "Default Dark Modern" is
-        # only the base theme these changes are painted over.
+        # Base theme painted over with Breeze Dark below (matches ../../users/default.nix).
         "workbench.colorTheme" = "Default Dark Modern";
 
-        # Leave the window decoration to the compositor, so VS Code does not
-        # draw a title bar of its own on top of COSMIC's. The menu bar is a
-        # separate thing and stays inside the window.
+        # Use compositor window decorations instead of a custom VS Code title bar.
         "window.titleBarStyle" = "native";
 
-        # Breeze is a Kate syntax-highlighting scheme, which means it works
-        # from the grammar. So the TextMate rules below are the whole story.
-        # Semantic highlighting would re-colour identifiers on top of them and
-        # break the match.
+        # Disable semantic highlighting so TextMate rules below control syntax colours.
         "editor.semanticHighlighting.enabled" = false;
 
         "workbench.colorCustomizations" = {
@@ -313,8 +279,7 @@ in {
           "gitDecoration.ignoredResourceForeground" = breeze.textDim;
           "gitDecoration.conflictingResourceForeground" = "#9b59b6";
 
-          # The same ANSI palette as foot's in ../../users/default.nix, which
-          # is the Konsole "Breeze" scheme that file used to carry.
+          # Matches foot ANSI palette in ../../users/default.nix.
           "terminal.background" = breeze.view;
           "terminal.foreground" = breeze.text;
           "terminalCursor.foreground" = breeze.text;

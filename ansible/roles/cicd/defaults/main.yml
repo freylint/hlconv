@@ -1,45 +1,17 @@
-# This file is what actually sets the variables. It is not a second copy of the
-# `default:` keys in ../meta/argument_specs.yml.
-#
-# This was measured. With the defaults declared only in the argument spec,
-# `ansible-playbook cicd.yml` failed with
-#
-#   Error while resolving value for 'cmd': 'cicd_format_args' is undefined
-#
-# and that came after the spec's own validation task had already said ok. An
-# argument spec checks and documents. It does not put a value into the role's
-# scope. So the spec keeps its `default:`, which is what
-# `ansible-doc -t role cicd` prints and what tells a reader that the form which
-# changes nothing is the default. The values live here, where Ansible reads
-# them.
-#
-# Every one of these is the form that changes nothing. These used to be two
-# lists of shell flags, `cicd_format_args: ["-c"]` and
-# `cicd_deploy_args: ["-n"]`, handed to two bash scripts that parsed them with
-# `getopts`. The scripts are task files now (../tasks/format.yml,
-# ../tasks/deploy.yml), so each flag is a typed, described variable instead of
-# a string a second parser has to agree about.
+# Default variables for the cicd role.
+# Kept here because argument_specs.yml validates defaults without setting them.
 ---
-# Check the formatting and write nothing. That is the form a CI run wants,
-# because it fails on unformatted input instead of quietly leaving a dirty work
-# tree. `false` formats in place.
+# Check formatting without writing files. Set false to format in place.
 cicd_format_check: true
-# Print the files this operation would touch, and stop. `format.sh -l` was this.
+# Print the files that would be formatted and stop.
 cicd_format_list: false
 
-# The dry run: gate, build, diff and health, with no switch. `false` is the
-# only form that switches this machine.
+# Dry run by default; set false to switch this machine.
 cicd_deploy_check: true
-# Print the dry-activate diff and ask before activating. A prompt protects a
-# person at a terminal and protects a playbook not at all, so the pair matters:
-# `cicd_deploy_check: false` with `cicd_deploy_confirm: false` is the form that
-# switches with nobody watching, and it has to be asked for by name.
+# Show the dry-activate diff and prompt before switching.
 cicd_deploy_confirm: true
-# The inventory host this machine is, which is also its
-# nixosConfigurations.<name>. The fleet CLI narrows the run to it.
+# Inventory host name (matches nixosConfigurations.<name>).
 cicd_deploy_host: nixos
 
-# Include the fleet gate in the status table. It is the slow half and the
-# informative half, so it defaults on: a status command that quietly skipped
-# most of what it reports on would be worse than a slow one.
+# Include the fleet gate in the status summary.
 cicd_status_gate: true

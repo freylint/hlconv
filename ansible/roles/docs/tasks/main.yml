@@ -1,7 +1,4 @@
-# The role's default entry point. There is NO default sequence here, on
-# purpose. One would be a second copy of ../../../docs.yml's, and with one
-# operation today the two would look identical right up until somebody adds a
-# second. Every operation is a task file next to this one, reached by name.
+# Entry point has no default sequence; operations live in sibling task files.
 - name: This role is entered by operation
   ansible.builtin.fail:
     msg: >-

@@ -1,10 +1,5 @@
-# The role's default entry point. There is no default sequence here, on
-# purpose. It would be a second copy of the playbook's, and the two could
-# disagree about what deploying a host means.
-#
-# Every operation is a task file next to this one, reached by name. `fleet ops`
-# lists them FROM THE DIRECTORY, which is why no script holds a list of
-# them.
+# Entry point has no default sequence; operations live in sibling task files.
+# `fleet ops` lists them from this directory.
 - name: This role is entered by operation
   ansible.builtin.fail:
     msg: >-

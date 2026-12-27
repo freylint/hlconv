@@ -1,8 +1,4 @@
-# (10) and (11): the two things that belong to the fleet's playbook alone.
-#
-# These are not folded into ./operations.yml, on purpose. That file is about a
-# shape three roles share. These are about one play each, named: the gate, and
-# the install.
+# Checks (10) and (11): fleet playbook gate/install tags and CLI `--limit`.
 - name: The gate play's host pattern
   ansible.builtin.set_fact:
     fleet_gate_hosts: >-
@@ -32,21 +28,7 @@
     success_msg: "the operation that wipes a disk is not in the default run"
   when: "'install' in op_on_disk"
 
-# (11) the gate is its own PLAY with its own host pattern, so every --limit the
-# CLI builds has to keep that pattern in range. `tags: always` does not save
-# it. Tags pick which TASKS run; --limit picks which HOSTS a play gets, and a
-# play with no hosts runs no tasks, whatever its tags say. Measured, with
-# `fleet switch nixos`:
-#
-#   PLAY [Gate the fleet before touching any host] ****
-#   skipping: no hosts matched
-#
-# Then the switch ran, ungated, exit 0. That is the same "looks like it worked"
-# failure as a bare include, reached a different way.
-#
-# The CLI is the one piece of this that could not become a task file. It is
-# what LAUNCHES ansible-playbook, so it has to refuse a typo'd operation and
-# build the --limit before Ansible exists. See ../../../../bin/fleet.
+# Check (11): every `--limit` in ../../../../bin/fleet must include the gate host pattern.
 - name: Read the CLI
   ansible.builtin.slurp:
     src: "{{ repo_dir }}/ansible/bin/fleet"

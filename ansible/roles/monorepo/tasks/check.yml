@@ -1,25 +1,12 @@
-# Ask Nix what ../files/flake.nix exports, and hold the answer against what a
-# reader of this repo is entitled to assume.
-#
-# Nix is the only reliable reader of Nix, which is why this asks Nix rather
-# than parsing ../files/breeze.nix. It is the same argument
-# ../../fleet/tasks/check.yml makes for reading an export instead of a
-# .nix file.
-#
-# This operation only reads. Every task below carries `check_mode: false` so
-# that a --check run still answers, because answering writes nothing.
+# Check what ../files/flake.nix exports (`lib.breeze` and `packages`).
+# Read-only; check_mode is false so `--check` still runs.
 - name: Where this role's flake is
   ansible.builtin.set_fact:
     monorepo_flake_ref: "path:{{ repo_dir }}/ansible/roles/monorepo/files"
     monorepo_palette_file: ansible/roles/monorepo/files/breeze.nix
   tags: [check]
 
-# `--json` does more than serialise, and the difference matters here. Measured:
-# `nix eval --expr '{a = builtins.seq (throw "BROKEN") {};}'` prints
-# `{ a = «error: BROKEN»; }` and exits 0, while the same expression with --json
-# exits 1. A bare `nix eval` can report a broken value inline and SUCCEED, so
-# the flag is what makes this a check. The measurement is written down once
-# more, in ../../fleet/tasks/check.yml, where the fleet reads its own export.
+# `--json` makes `nix eval` fail on evaluation errors instead of printing them inline.
 - name: What the flake says the palette is
   ansible.builtin.command:
     cmd: nix eval --json "{{ monorepo_flake_ref }}#lib.breeze"
@@ -53,16 +40,8 @@
     success_msg: "the palette holds {{ monorepo_breeze | length }} colours"
   tags: [check]
 
-# Every value is a colour. This is the one thing about the palette that is a
-# RULE rather than a taste: a consumer builds an eight-digit form by appending
-# two hex digits to one of these ("${breeze.highlight}66" is that colour at 40%
-# alpha), so a value that is not exactly `#rrggbb` does not merely look wrong,
-# it makes a string nothing can read. Nix cannot catch it: a colour is a
-# string, and so is anything else.
-#
-# Lower case, deliberately. The values came from the Breeze scheme in lower
-# case, and a mixed-case tree would make two spellings of one colour compare
-# unequal to anything doing a string comparison.
+# Consumers append alpha hex digits (`${breeze.highlight}66`), so every value
+# must be lower-case `#rrggbb`.
 - name: Every value in the palette is a six-digit lower-case hex colour
   ansible.builtin.assert:
     that: monorepo_bad_colours | length == 0

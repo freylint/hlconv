@@ -1,26 +1,4 @@
-# The repo's own CI, plus the one operator command that acts on this machine.
-#
-# This is separate from ./playbook.yml on purpose. That playbook is the FLEET,
-# gated by an `always` play, so adding formatting to it would put a formatter
-# in front of every switch. These operations act on the CHECKOUT, not on a
-# host. They run on `control` and reach no machine over the network.
-#
-# Three things here copy ./playbook.yml's way of doing it, and taste is not the
-# reason:
-#
-#  1. Use `include_role` with an `apply:` block. Never a bare dynamic include,
-#     which runs nothing and exits 0, and never `import_role`, which makes one
-#     operation's required argument required fleet-wide. Both failures, both
-#     measurements, and the check that refuses an include without an `apply:`
-#     block are in roles/fleet/tasks/graph/operations.yml.
-#
-#  2. One operation per play, each with its own tag, so neither can run as a
-#     side effect of asking for the other.
-#
-#  3. The deploy play is tagged `never`, the same way ./playbook.yml tags its
-#     install play. So `ansible-playbook cicd.yml` with no tags is the CI run,
-#     a formatting check that writes nothing, and switching this machine has to
-#     be asked for by name.
+# Repo CI (formatting, status) and local machine deploy.
 #
 #   ansible-playbook cicd.yml                       format --check, writes nothing
 #   ansible-playbook cicd.yml --tags format \
@@ -31,13 +9,6 @@
 #   ansible-playbook cicd.yml --tags deploy         gate, build, diff, health; no switch
 #   ansible-playbook cicd.yml --tags deploy \
 #     -e cicd_deploy_check=false                    actually switch THIS machine
-#
-# Both operations used to be bash scripts under roles/cicd/files/, which these
-# task files ran, and a checkout with no Ansible could run them directly. That
-# second entry point is gone, and what it bought was smaller than it looked:
-# the scripts needed Nix anyway, and `nix run <flake>#fleet` brings its own
-# ansible. See roles/cicd/tasks/format.yml for what the 238 lines of bash
-# turned out to be.
 ---
 - name: Check formatting across the work tree
   hosts: control
@@ -51,14 +22,7 @@
         apply:
           tags: [format]
 
-# `status` is read-only, and it is still tagged `never`. That is the opposite
-# call from roles/docs, where `never` on a read-only operation is itself a
-# check failure (roles/fleet/tasks/graph/plays-docs.yml), so the difference is
-# worth stating. This operation is a SUMMARY of the other checks: in the
-# default run it would run the formatting check a second time, as a
-# subprocess of the run that is already doing it. `never` here keeps a
-# duplicate out of the default run rather than hiding a command, and
-# `ansible-doc -t role cicd` still finds it.
+# Tagged `never` so the default run does not check formatting twice.
 - name: Report what the repo's own checks say
   hosts: control
   gather_facts: false
@@ -71,10 +35,7 @@
         apply:
           tags: [status]
 
-# This one is not in the default run, because it switches a live machine. The
-# role's default arguments are the ones that change nothing, so the two guards
-# work independently. Reaching this play is not the same as switching. See
-# roles/cicd/meta/argument_specs.yml.
+# Tagged `never` because it switches this machine.
 - name: Deploy this machine through the fleet's gated switch
   hosts: control
   gather_facts: false

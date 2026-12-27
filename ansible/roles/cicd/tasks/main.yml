@@ -1,7 +1,4 @@
-# The role's default entry point. There is NO default sequence here, on
-# purpose. One would be a second copy of ../../../cicd.yml's, and the two could
-# disagree about what "run CI" means. Every operation is a task file next to
-# this one, reached by name.
+# Entry point has no default sequence; operations live in sibling task files.
 - name: This role is entered by operation
   ansible.builtin.fail:
     msg: >-

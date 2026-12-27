@@ -1,12 +1,3 @@
-# Ansible role metadata. The Nix and graph declaration lives in ./nix.yml,
-# because Ansible checks this file against a CLOSED schema and refuses an
-# unknown top-level key:
-#   ERROR! Unexpected key in role meta: nix
-# That breaks ansible-playbook outright, even --syntax-check. It is the whole
-# reason ./nix.yml is a second file instead of a key here.
-#
-# No dependencies, on purpose. This role owns files and answers questions about
-# them. It reaches no host and writes nothing outside ../files. An edge here
-# would pull this role's tasks into whoever took it, which is backwards: a
-# library is depended ON, and nothing here needs anyone.
+# Ansible role metadata (graph metadata lives in ./nix.yml).
+# No dependencies; this role only reads ../files.
 dependencies: []

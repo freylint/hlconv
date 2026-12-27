@@ -1,78 +1,19 @@
-# Print the workspace as a plain-text file tree.
-#
-# `tree` draws it and `git ls-files` feeds it. They are piped together here
-# instead of wrapped in a script of their own. This role used to have such a
-# script, under ../files/. It went because one pipe is too little logic to
-# justify a file, a shebang and a second argument parser standing between the
-# operator and the two commands that actually run. ../../cicd followed, so no
-# role has a files/ of SHELL any more. ../files/ exists again and holds
-# ../files/journal, a submodule: content this role describes, not logic it
-# runs.
-#
-# The listing comes from tracked content, not from walking directories, and
-# that choice earns its keep again. git reports a submodule as ONE gitlink
-# entry rather than its contents, so ../files/journal draws as a single leaf
-# and however large it grows it cannot bury the repo it was asked to show. The
-# argument was first made for ../../fleet/files/pkg/deadlock-mod-manager, which
-# held 5246 files on disk against this repo's 81 tracked entries. That
-# submodule is gone; the property is not, and ../files/journal is why it
-# matters now.
-#
-# The smaller reason outlived it: the ignore rules come along with the listing.
-# .gitignore leaves out /.claude/, so the sibling worktree checkouts under
-# .claude/worktrees/ stay out, and so does the untracked `result` build
-# symlink. Nothing here repeats an exclude list git already holds.
-#
-# `-a` is needed. git tracks dotfiles (.gitignore, .agents/), and `tree` hides
-# those by default, so without it the drawing and the count would quietly
-# disagree with `git ls-files`.
-#
-# So this task needs `tree` on the PATH Ansible inherits, which means running
-# the playbook from inside the dev shell. ../../fleet/files/flake.nix pins the
-# binary in `devTools`, and no host in this fleet installs it any other way.
-# ../../../../AGENTS.md states the rule for agents.
-# No task here carries a tag. ../../../docs.yml reaches this role through an
-# `apply:` block, which is where they come from, and
-# ../../fleet/tasks/graph/operations.yml refuses an include without one.
+# Print the tracked workspace as a file tree (`git ls-files | tree --fromfile -a`).
+# Tags come from ../../../docs.yml via `apply:`.
 
 - name: Render the workspace as a file tree
   ansible.builtin.command:
-    # Use argv, because `cmd` takes a string and turns a whole list into one.
-    # Measured on the role next door as
-    #   No such file or directory: b'[/.../files/format.sh,'
-    # which looks like a missing script and is really a quoting bug.
-    #
-    # `bash -c` because this is a pipe, and `command` runs one program with no
-    # shell, so without it the `|` would reach tree as a filename. `shell:`
-    # would paste docs_tree_args into a string and turn every element into a
-    # quoting hazard. Here they arrive as real positional arguments, and "$@"
-    # puts them after tree's own two flags. The `--` is what makes $0 the
-    # placeholder instead of the first user argument.
+    # Pass `--` so `$0` is the placeholder and docs_tree_args become `$1..`.
     argv: >-
       {{ ['bash', '-c', 'git ls-files | tree --fromfile -a "$@"', '--']
          + docs_tree_args }}
     chdir: "{{ repo_dir }}"
   register: docs_tree
-  # Flatly false, not a test on the arguments. No form of this operation
-  # writes anything, so no argument could make it a change.
-  # ../../cicd/tasks/format.yml has to test `cicd_format_check`. This does not.
+  # Read-only; disable check_mode so `--check` still prints the tree.
   changed_when: false
-  # A read has nothing to dry-run, and Ansible SKIPS `command` under --check.
-  # Without this, `ansible-playbook docs.yml --check` asked for the tree and
-  # got nothing. MEASURED:
-  #
-  #   TASK [docs : Render the workspace as a file tree]   skipping
-  #   TASK [docs : Report]                               "msg": []
-  #   localhost : ok=3 changed=0 failed=0
-  #
-  # An operation that runs, says nothing and exits 0 is the failure this whole
-  # repo is arranged against. ../../fleet/tasks/check.yml carries the same
-  # override on every read in the gate, and records the same reasoning.
   check_mode: false
 
 - name: Report
   ansible.builtin.debug:
-    # Both streams. The tree goes to stdout and tree's own errors go to
-    # stderr, and stdout_lines on its own reported `[]` for a run that had in
-    # fact printed its result.
+    # Include stderr so tree errors are not lost.
     msg: "{{ docs_tree.stdout_lines + docs_tree.stderr_lines }}"

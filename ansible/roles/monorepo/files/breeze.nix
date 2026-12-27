@@ -1,10 +1,4 @@
-# Breeze Dark, the palette this fleet looks like. The names say what job each
-# colour does, so one edit here changes every use of it.
-#
-# The fleet does not read this file. A flake cannot name a file above its own
-# root, so the fleet's own modules hold their own colours. This file is
-# exported as `lib.breeze` by the monorepo role's flake.nix, for readers
-# outside the fleet.
+# Breeze Dark colour palette, exported as `lib.breeze` by ./flake.nix.
 {
   # Window background: title bars, menus, side panels.
   window = "#31363b";

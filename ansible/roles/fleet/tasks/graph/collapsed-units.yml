@@ -1,36 +1,5 @@
-# (18) a COLLAPSED unit that still carries a flake output set, and the positive
-# half the collapse rests on.
-#
-# EVERY unit is one file now: systems/<name>.nix, roles/<name>.nix, or a
-# feature's features/<name>/home.nix. Each is a plain module the generated
-# composer imports by path. Features were the last kind still wearing a flake,
-# and their wrapper said only "the module is the home.nix beside me", so it
-# went.
-#
-# What this protects is not a style rule. The collapse is safe for an EDITOR
-# exactly because these files are plain modules. Both editors this fleet
-# installs reach Nix through `nil`, and a language server roots itself on a
-# directory holding flake.nix or .git. There is exactly one flake.nix in this
-# tree now, in the same directory as the single flake.lock, so a plain module
-# under it is served exactly as it was when it had a flake of its own.
-#
-# The shape that is NOT safe is a file that keeps the flake wrapper and loses
-# the name. An output set in a file not called flake.nix is out of reach of
-# every mechanism at once:
-#   * `nix flake ...` has no way to name it. The flake machinery resolves a
-#     DIRECTORY and reads flake.nix out of it. There is no --file.
-#   * it is not a flake root for the editor either, for the same reason
-#   * it is invisible to this repo's own flake discovery, in both copies of
-#     the rule (./flake.yml and install.sh), because each looks for the one
-#     tracked flake.lock and never for an output set
-# None of that is an error. The outputs are just never found, which is the kind
-# of failure these checks exist to catch.
-#
-# features/ used to be left out, because a feature was a flake and an output
-# set was the whole point of its flake.nix. It is in scope now, and that is
-# coverage this check gained rather than prose that changed: a `fleetFeature =`
-# left behind in a home.nix is now exactly the unreachable wrapper described
-# above.
+# Check (18): ensure unit files under systems/, roles/, and features/ are plain
+# NixOS modules with no leftover flake wrapper (`outputs =`, `description =`, etc.).
 - name: Find the collapsed units
   ansible.builtin.find:
     paths:
@@ -38,7 +7,7 @@
       - "{{ repo_dir }}/{{ flake_subdir }}/roles"
       - "{{ repo_dir }}/{{ flake_subdir }}/features"
     patterns: ["*.nix"]
-    # For the features, whose module sits one level down.
+    # Features live one level deeper under features/<name>/home.nix.
     recurse: true
   register: fleet_collapsed_scan
 
@@ -50,8 +19,7 @@
     label: "{{ item | relpath(repo_dir) }}"
   register: fleet_collapsed_contents
 
-# Comment lines are skipped so that prose ABOUT the wrapper that was removed is
-# not read as the wrapper itself. These files do carry that prose, correctly.
+# Skip comment lines so prose mentioning removed keys is not flagged.
 - name: Look for a flake output set left behind
   ansible.builtin.set_fact:
     fleet_stale_wrappers: >-
@@ -88,28 +56,8 @@
       {{ fleet_collapsed_scan.files | length }} collapsed unit(s) carry no
       flake wrapper
 
-# Now the positive half, which is what makes the collapse safe and not just
-# tidy. Each of these files has to be a value a module list can TAKE, because
-# the composer hands it straight to `imports`. We prove that the cheap way, by
-# importing the file and asking what it is. Importing a module evaluates the
-# lambda, not the config, so this costs nothing and builds nothing.
-# --readonly-mode tells Nix that too. A parse error fails the same call, which
-# is the other half of "it still works as a file".
-#
-# The composer's `export.systems` wraps each of these in
-# `lib.seq (import ./systems/<name>.nix)` for the same property, but a
-# different caller reaches it. That one fires for anything that evaluates the
-# flake. This one fires for anything that runs the gate. Neither covers the
-# other.
-#
-# A function OR an attrset: `imports` takes both. Demanding a function for a
-# system and an attrset for a role would describe today's six files, five
-# lambdas and one `{}`, instead of the property.
-#
-# nix-instantiate is not treated as optional tooling. By this point the gate
-# has already evaluated the fleet with `nix`, and nix-instantiate ships inside
-# that same nix, so a missing one is an error rather than a skip. A check that
-# quietly does nothing is the drift these checks exist to stop.
+# Verify every unit file parses and evaluates to a lambda or attrset for `imports`.
+# Requires nix-instantiate (bundled with nix).
 - name: Import each one and ask what it is
   ansible.builtin.command:
     argv:

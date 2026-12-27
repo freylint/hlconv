@@ -1,17 +1,5 @@
-# One entry point per operation, with every option typed and described.
-#
-# Every option has to have a `description`, or `ansible-doc -t role fleet`
-# refuses the whole file and the operations stop being findable at the one
-# place they are meant to be. The short form
-# `flake_ref: {type: str, required: true}` still works at run time, which is
-# what makes it quiet. The error it produces, and the check that fails on a
-# missing description, are in ../tasks/graph/operations.yml.
-#
-# Required arguments stay per operation only because ../../../playbook.yml
-# reaches every entry point through `include_role` with an `apply:` block. A
-# static `import_role` makes Ansible check EVERY imported entry point's
-# arguments on EVERY run, which turns one operation's required argument into a
-# fleet-wide one. That was measured when the endpoint designs were scored.
+# Entry points and options for the fleet role.
+# Every option needs a `description` so `ansible-doc -t role fleet` can read it.
 ---
 argument_specs:
   main:

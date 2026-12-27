@@ -1,24 +1,5 @@
-# One entry point per operation, with every option typed and described.
-#
-# Every option has to have a `description`, or `ansible-doc -t role cicd`
-# refuses the whole file and the operations stop being findable at the one
-# place they are meant to be. The short form `args: {type: list}` still works
-# at run time, which is what makes it quiet. The error it produces, and the
-# check that fails on a missing description, are in
-# ../../fleet/tasks/graph/operations.yml.
-#
-# Both operations default to the form that changes nothing. A prompt protects a
-# person at a terminal and protects a playbook not at all, because a playbook
-# may have no terminal to answer from. So the form that changes something has
-# to be asked for by name.
-#
-# These used to be two options, `cicd_format_args` and `cicd_deploy_args`:
-# lists of shell flags handed straight to files/format.sh and
-# files/deploy.sh, with "anything the script accepts is valid here, and
-# nothing checks it twice, because the script is the one parser". The scripts
-# are task files now, so the flags are real arguments: typed, defaulted, and
-# printed by `ansible-doc`. A typo in one is an error from Ansible instead of a
-# `getopts` usage message.
+# Entry points and options for the cicd role.
+# Every option needs a `description` so `ansible-doc -t role cicd` can read it.
 ---
 argument_specs:
   main:

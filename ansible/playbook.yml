@@ -1,37 +1,11 @@
-# Fleet deployment for this flake. That is Ansible's whole job here.
-#
-# This file composes no NixOS config, on purpose. There is no templated .nix,
-# no per-tier apply, and no module list built in YAML. The hierarchy lives in
-# ./roles/fleet/meta/units.yml and ./roles/fleet/meta/capabilities.yml. It gets
-# compiled into the generated composer, the capability bus enforces it, and it
-# reaches a host as one atomic switch. Six architectures were scored, and the
-# two that moved composition into Ansible were the only two where every tier
-# violation could still be written down.
-#
-# The fleet is one role, ./roles/fleet, with one entry point per operation.
-# Three things below were measured:
-#
-#  1. Use `include_role` with an `apply:` block. Never a bare dynamic include,
-#     which runs nothing and exits 0, and never `import_role`, which makes one
-#     operation's required argument required fleet-wide. Both failures, both
-#     measurements, and the check that refuses an include without an `apply:`
-#     block are in roles/fleet/tasks/graph/operations.yml.
-#
-#  2. The per-host sequence is one play. `serial: 1` means "finish this host
-#     before starting the next" only inside one play. Split switch and health
-#     into separate plays, and every host gets switched before any host gets
-#     checked, which is the fleet-wide breakage serial: 1 exists to stop.
-#
-#  3. The gate play is tagged `always`, so even `fleet switch` is gated. None
-#     of the ten designs gated a single-operation run by default. Every one of
-#     them let an operator switch a host with nothing in front of it. Opting
-#     out has to be said out loud: --skip-tags check.
+# Fleet deployment playbook for ./roles/fleet.
+# Uses include_role with apply: so operation tags reach included tasks without
+# making one operation's required arguments global.
 ---
 - name: Gate the fleet before touching any host
   hosts: control
   gather_facts: false
-  # `always` so no operation can run ungated by accident, and `check` so
-  # `fleet check` has a tag that picks the gate and nothing else.
+  # Run the gate on every operation unless --skip-tags check is passed.
   tags: [always, check]
   tasks:
     - name: Gate
@@ -41,24 +15,14 @@
         apply:
           tags: [always, check]
 
-# This one is not in the default run, because it repartitions a disk.
-# `fleet install <host>` is the only way to reach it, and it still asks before
-# destroying anything.
+# Excluded from the default run because it repartitions a disk.
 - name: First install (WIPES THE TARGET DISK)
   hosts: all:!control
   serial: 1
   gather_facts: true
   tags: [never, install]
   vars:
-    # These came from the composer's `fleetExport`, which is gone: this role
-    # reads nothing about a configuration except its NAME. A host that
-    # partitions a disk declares disko in its own
-    # roles/fleet/files/hosts/<name>.nix, so the device is in that
-    # configuration and `install` is where to read it from.
-    #
-    # No host declares a disk today, so these stay empty and `install` has
-    # nothing to wipe. That is the safe direction for an operation that
-    # wipes a disk, and it is why it is still tagged `never`.
+    # No host uses disko yet, so these stay disabled.
     fleet_host_has_disk: false
     fleet_host_disk_device: ""
   tasks:
@@ -71,16 +35,10 @@
 
 - name: Deploy, one host at a time
   hosts: all:!control
-  # One host at a time, so a failed health gate stops the fleet instead of
-  # breaking it. max_fail_percentage: 0 makes the first failure end the play.
+  # One host at a time; stop the deploy on the first failure.
   serial: 1
   max_fail_percentage: 0
-  # No fact gathering here. Nothing in secrets, switch or health reads a
-  # gathered fact. install does read one, ansible_facts.memtotal_mb, and it
-  # gathers its own. This matters because this play is part of EVERY run. With
-  # facts on, `fleet check` opened a connection to every host to gather facts
-  # for tasks its tags had selected none of, which made "the gate touches
-  # nothing" untrue.
+  # Skip fact gathering so `fleet check` does not connect to target hosts.
   gather_facts: false
   tasks:
     - name: Secrets
@@ -89,13 +47,7 @@
         tasks_from: secrets
         apply:
           tags: [secrets]
-      # The guard sits on the *operation*, not inside it. A deploy with no
-      # hash simply does not place one. `fleet secrets` with no hash is an
-      # error, because argument_specs says the argument is required, and
-      # ansible_run_tags tells this task which of the two is happening. Putting
-      # `when: ... is defined` inside the operation makes those two cases look
-      # the same, and staying quiet is exactly what every design without a spec
-      # scored on that test.
+      # Skip secrets during deploy unless a hash is given or `secrets` is requested.
       when: initial_password_hash is defined or 'secrets' in ansible_run_tags
       tags: [secrets]
 

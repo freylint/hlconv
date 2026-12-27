@@ -1,89 +1,12 @@
-# The gate for the whole fleet. It runs once, on the control node, before any
-# host is touched, and nothing here connects to a target.
-#
-# Every read-only task below carries a `check_mode` override. Ansible skips
-# `command` under --check, and that makes a gate built out of reads blind
-# rather than careful. The module returns no stdout, and the next task then
-# tried to use it:
-#
-#   fleet: The filter plugin 'ansible.builtin.from_json' failed:
-#          Expecting value: line 1 column 1 (char 0)
-#
-# So `ansible-playbook --check` failed inside the gate and never reached a host
-# at all. A read has nothing to dry-run. The two tasks that DO write, the
-# render and the composer, carry no override on purpose, so a --check run
-# writes nothing.
-#
-# NO TASK HERE CARRIES A TAG, and that is not an oversight. Every playbook
-# reaches this role through `include_role` with an `apply:` block
-# (../../../playbook.yml), which is the only form that pushes tags down to the
-# tasks a dynamic include pulls in. So the gate's tasks already arrive carrying
-# `always` and `check`, from one place. ../tasks/graph/operations.yml refuses
-# an include that has no `apply:` block, so the thing this leans on is checked
-# rather than assumed.
-#
-# ./switch.yml, ./health.yml, ./secrets.yml and ./install.yml never carried
-# per-task tags, for the same reason. This file, the two cicd operations and
-# the docs one did, which was 31 lines repeating what the playbooks already
-# said.
-#
-# THAT IS ABOUT `command` AND `shell`, and only those. `slurp`, `find` and
-# `stat` need neither override, and tasks under ./graph/
-# used to carry both anyway. MEASURED, with no overrides at all, normally and
-# again under --check:
-#
-#   find changed=False files=3 | stat changed=False exists=True
-#     | slurp changed=False bytes=587
-#
-# Those three never report `changed`, and all three support check mode, so they
-# run and return their data in a --check run. An override that repeats a
-# module's own behaviour reads as if it were load-bearing, which is why
-# ../../../ansible.cfg dropped `retry_files_enabled` for the same reason.
-#
-# Ansible writes nothing into the flake. Every file in it is hand-written and
-# tracked.
-#
-# There used to be a `git add` here, between the writes and the evaluation, and
-# an ordering trap with it. A git flakeref reads only TRACKED files, so a
-# render that landed after the staging was invisible: the gate staged,
-# evaluated and deployed the PREVIOUS render and reported success. Every
-# flakeref is `path:` now (see `flake_ref` in ../../../inventory/hosts.yml),
-# which reads the directory as it sits on disk. So the gate writes the files
-# and then reads them, there is nothing to stage, and the trap has no way to
-# happen.
+# Fleet gate: runs on control before any host is touched.
+# Read-only tasks set `check_mode: false` so `--check` still runs the gate.
+# Tags come from ../../../playbook.yml via `apply:`.
 
-# Where the flake is, FIRST, before anything uses the path.
-#
-# Everything below is built from one string, `flake_subdir` in
-# ../../../inventory/hosts.yml. Every `nix eval` reads it. A stale copy of that
-# string fails as "no such directory", with the real cause nowhere in the
-# message: one line of inventory pointing at a flake that is not there.
+# Resolve and verify the flake path first; later `nix eval` tasks depend on it.
 - name: Where the flake is
   ansible.builtin.include_tasks: graph/flake.yml
 
-# Nothing is composed here any more.
-#
-# This used to include a compose step, which read the fleet's YAML,
-# validated it against closed schemas, resolved a role into systems and grew
-# the capability grants, then rendered a ../files/hosts/<name>.nix for Nix to
-# import. Composing one system is Nix's job, so those files are gone and each
-# ../files/hosts/<name>.nix is an authored NixOS module.
-#
-# What this role still does is choose one of the flake's own
-# nixosConfigurations and activate it. ./switch.yml asks the flake which names
-# exist and refuses anything else.
-
-# The configurations the flake exports, which is the only thing this role
-# knows about them.
-#
-# It used to read `fleetExport`: a whole description of every host the composer
-# had compiled, published as the `fleet` fact, so the gate could cross-check
-# the YAML against the Nix. There is no second copy of the facts to cross-check
-# any more. A configuration is an authored NixOS module, and what Nix thinks it
-# contains is the only answer there is.
-#
-# Names only, on purpose. ./switch.yml asks again at deploy time, because the
-# gate and the deploy can be separate runs and the answer is cheap.
+# List exported nixosConfigurations from the flake.
 - name: The configurations the flake exports
   ansible.builtin.command:
     cmd: >-
@@ -102,24 +25,11 @@
     msg: >-
       {{ fleet_names | length }} configuration(s): {{ fleet_names | join(', ') }}
 
-# The graph checks. This used to be bin/check_graph.py, run through
-# `fleet-check`, a flake package that carried its own python because the task
-# had to stop guessing at an interpreter that could import PyYAML. Both guesses
-# were wrong somewhere, and through `nix run .#fleet` -- the one entry point
-# that needs nothing installed first -- both landed on an interpreter with no
-# PyYAML, so the fleet's own gate was the one thing that entry point could not
-# run. Ansible brings its own YAML reader, so there is no interpreter left to
-# guess at and no package to keep in step.
+# Cross-check Ansible and Nix consistency before evaluating each host.
 - name: Graph checks across the Ansible/Nix boundary
   ansible.builtin.include_tasks: graph/main.yml
 
-# One evaluation per host proves that host composes, and it is cheaper than
-# finding out on host 47 of 100. Nix is lazy, so asking host by host also means
-# one broken host does not hide the state of the rest. Measured.
-#
-# The `fleet` fact the graph checks published above is what the switch, health
-# and install task files read, so the fleet's host specs are never repeated in
-# YAML and nothing below evaluates Nix again per task.
+# Evaluate each host separately so one broken host does not hide others.
 - name: Evaluate every host's system closure
   ansible.builtin.command:
     cmd: >-
