@@ -1,6 +1,4 @@
-# Render Quarto documents into ./build at the repo root.
-# Uses an absolute, flat `--output-dir` so outputs stay out of the journal
-# submodule and land directly in ./build without nested subfolders.
+# Render Quarto docs flat into ./build (outside the journal submodule).
 - name: Is quarto on PATH?
   ansible.builtin.shell:
     cmd: command -v quarto || true

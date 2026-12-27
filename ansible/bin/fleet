@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# The fleet, from the command line. One subcommand per operation, sitting in
-# front of ../playbook.yml and the one ../roles/fleet role.
+# Fleet CLI wrapper for ../playbook.yml and ../roles/fleet.
 #
 # Usage: fleet [operation] [host] [-- ansible-playbook args...]
 #
@@ -20,8 +19,7 @@
 #
 # Nothing is applied until an operation other than check or doc is named.
 #
-# Rejects unknown operations before Ansible starts and derives the list from
-# roles/fleet/tasks so typos cannot silently exit 0.
+# Checks operation names against roles/fleet/tasks before running Ansible.
 set -euo pipefail
 
 # Fail on an invalid FLEET_DIR instead of falling back to another checkout.
@@ -36,13 +34,12 @@ if [[ -n ${FLEET_DIR:-} ]]; then
   root=$FLEET_DIR
 else
   root=$(git -C "$here" rev-parse --show-toplevel 2>/dev/null || true)
-  # Not a git tree, or somebody else's tree. This script knows where it
-  # lives.
+  # Fall back to this script's parent repo outside a git checkout.
   [[ -n $root && -f $root/ansible/playbook.yml ]] || root=$(cd -- "$here/../.." && pwd)
 fi
 cd "$root/ansible"
 
-# The operations ARE the role's task files. There is no list in this script.
+# List operations from roles/fleet/tasks/*.yml.
 ops() { basename -s .yml -a roles/fleet/tasks/*.yml | grep -v '^main$' | sort; }
 
 usage() {

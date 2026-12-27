@@ -14,9 +14,7 @@
       lib.makeSearchPathOutput "steamcompattool" "" [pkgs.proton-ge-bin];
   };
 
-  # Launch Steam without Friends/Chat UI (-nofriendsui) and default to small mode
-  # when no steam:// URL or argument is passed.
-  # Do not wrap the client in gamescope or gamemoderun (forces Big Picture / idle boost).
+  # Start Steam in small mode without Friends/Chat UI when run with no args.
   steam-tweaked = pkgs.writeShellApplication {
     name = "steam-tweaked";
     runtimeInputs = [steam-client];
@@ -289,8 +287,7 @@
           echo "${name}: rendering ''${rw}x''${rh} -> FSR -> ''${width}x''${height}" >&2
         fi
 
-        # Optional MangoHud overlay (GAMESCOPE_HUD=1). Uses mangohud inside
-        # gamescope instead of --mangoapp (which crash-loops on this host).
+        # Optional MangoHud overlay (GAMESCOPE_HUD=1); runs mangohud inside gamescope.
         hud=()
         if [ -n "''${GAMESCOPE_HUD:-}" ]; then
           hud=(mangohud)
@@ -352,7 +349,7 @@ in {
     # Deadlock mod manager (nixpkgs pin; modifies game files in Steam library).
     deadlock-mod-manager
 
-    # OSRS Jagex-account launcher (handles OAuth login; enableRS3 left off to skip OpenSSL 1.1).
+    # OSRS Jagex-account launcher (OSRS only; RS3 skipped).
     bolt-launcher
 
     # Standalone RuneLite launcher for non-Jagex accounts.

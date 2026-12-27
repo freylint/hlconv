@@ -10,19 +10,11 @@ fleet_endpoint_playbooks:
 
 # Check (13): allowlist of prose strings that look like relative paths.
 fleet_prose_paths:
-  # An example argument to steam-run, not a file in this repo.
+  # Example argument to steam-run, not a repo file.
   - ./some-prebuilt-binary
-  # Historical path from before systems/hardware-nixos.nix moved up a level.
-  - ../system/hardware.nix
 
-# Per-file allowlist for historical relative paths in prose.
-fleet_prose_paths_by_file:
-  ansible/inventory/group_vars/all.yml:
-    # Past tense: fleet-wide policy IS this file now.
-    - ../../roles/fleet/files/fleet/policy.nix
-  ansible/inventory/host_vars/nixos.yml:
-    # Past tense: host nixos IS this file now.
-    - ../../roles/fleet/files/fleet/hosts/nixos.nix
+# Per-file allowlist for relative paths in prose.
+fleet_prose_paths_by_file: {}
 
 # Relative path in prose (requires leading ./ or ../).
 fleet_prose_ref_regex: '(?<![\w./])(\.{1,2}(?:/[\w.@*-]+)+)'

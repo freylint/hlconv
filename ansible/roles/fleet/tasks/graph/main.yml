@@ -52,7 +52,7 @@
   vars:
     op_role: docs
     op_import_forbidden: true
-    # `never` is the bug in this role, so it gets no escape from the tag rule.
+    # Disallow `never` tags on read-only docs plays.
     op_never_escape: false
 
 - name: The docs role's plays

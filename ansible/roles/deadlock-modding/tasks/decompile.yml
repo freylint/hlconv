@@ -1,7 +1,4 @@
-# Decompile selected Source 2 files from files/gameassets directly into a mod
-# folder while keeping the folder structure. Skips cleanly when the source
-# folder is missing, and never overwrites existing files that differ from the
-# decompiled result.
+# Decompile selected Source 2 files into a mod folder without overwriting local edits.
 - name: Resolve decompile paths
   ansible.builtin.set_fact:
     deadlock_modding_resolved_decompile_src: >-

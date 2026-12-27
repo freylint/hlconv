@@ -58,7 +58,7 @@ in {
         };
       };
 
-      # GTK, which the portals, the file chooser and several apps use.
+      # GTK theme (portals, file chooser, GTK apps).
       gtk = {
         enable = true;
         theme = {
@@ -80,7 +80,7 @@ in {
         platformTheme.name = "gtk3";
       };
 
-      # The cursor, for GTK, Qt and the XWayland clients.
+      # Cursor theme for GTK, Qt, and XWayland.
       home.pointerCursor = {
         name = "Adwaita";
         package = pkgs.adwaita-icon-theme;

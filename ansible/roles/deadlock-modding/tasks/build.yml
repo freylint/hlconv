@@ -1,6 +1,4 @@
-# Build modified decompiled files from a mod folder into a distributable VPK
-# under <repo_root>/build/<mod>/<pak_name>. Skips cleanly when the mod's
-# panorama folder or gameassets/panorama folder does not exist.
+# Build changed mod files into build/<mod>/<pak_name>; skips if folders are missing.
 - name: Resolve build paths
   ansible.builtin.set_fact:
     deadlock_modding_resolved_build_mod_dir: >-

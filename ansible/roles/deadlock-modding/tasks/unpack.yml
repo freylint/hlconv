@@ -1,5 +1,4 @@
-# Unpack Deadlock's main VPK into roles/deadlock-modding, only when the user
-# has manually installed Deadlock on this machine.
+# Unpack Deadlock's main VPK if Deadlock is installed locally.
 - name: Resolve Deadlock paths
   ansible.builtin.set_fact:
     deadlock_modding_resolved_game_dir: >-
@@ -48,8 +47,7 @@
         state: directory
         mode: "0755"
 
-    # Uses --vpk_cache so re-runs only write files that changed after a game
-    # patch. Does not set check_mode: false, so --check writes nothing.
+    # --vpk_cache skips unchanged files; default check_mode skips writes under --check.
     - name: Unpack Deadlock VPK with Source2Viewer-CLI
       ansible.builtin.command:
         argv: >-

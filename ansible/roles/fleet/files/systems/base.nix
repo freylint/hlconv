@@ -15,7 +15,7 @@
 
   # Compressed swap in RAM so memory spikes hit zram before OOM.
   zramSwap = {
-    # mkDefault so hosts with plenty of RAM and disk swap can disable zram.
+    # mkDefault so individual hosts can turn off zram.
     enable = lib.mkDefault true;
     algorithm = "zstd";
     memoryPercent = 50;
@@ -27,21 +27,20 @@
   swapDevices = lib.mkIf config.zramSwap.enable [
     {
       device = "/var/lib/swapfile";
-      # 16 GiB (in MiB) so an idle working set can spill out of RAM.
+      # 16 GiB swapfile (in MiB) for RAM overflow.
       size = 16384;
       # Below zram priority (5) so disk swap is used last.
       priority = 1;
     }
   ];
 
-  # Prefer compressing anonymous pages into zram over dropping page cache.
+  # Prefer zram compression over dropping page cache.
   boot.kernel.sysctl."vm.swappiness" = 180;
 
   # Cap runtime journal in /run (RAM) so log bursts cannot starve memory.
   services.journald.settings.Journal.RuntimeMaxUse = "64M";
 
-  # A ceiling on core dumps kept under /var/lib/systemd/coredump.
-
+  # Cap stored core dumps.
   systemd.coredump.settings.Coredump = {
     MaxUse = "1G";
   };

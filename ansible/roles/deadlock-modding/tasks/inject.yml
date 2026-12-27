@@ -1,5 +1,4 @@
-# Install and enable a built mod VPK in deadlock-mod-manager when
-# deadlock-mod-manager is present on this machine.
+# Install and enable a built mod VPK in deadlock-mod-manager if installed.
 - name: Resolve inject paths
   ansible.builtin.set_fact:
     deadlock_modding_resolved_inject_vpk: >-

@@ -1,5 +1,4 @@
-# No default operation. Enter this role by name with tasks_from: unpack, or run
-# ../../../deadlock-modding.yml.
+# Entry point has no default sequence; operations live in sibling task files.
 - name: This role is entered by operation
   ansible.builtin.fail:
     msg: >-

@@ -1,5 +1,4 @@
-# One entry point per operation, plus `main`, with every option typed and
-# described so `ansible-doc -t role deadlock-modding` works cleanly.
+# Entry points and options for the deadlock-modding role.
 ---
 argument_specs:
   main:

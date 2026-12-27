@@ -132,12 +132,11 @@ in {
   # Disk size limits outside games live in ./base.nix.
   systemd.services.game-coredump-quiet = {
     description = "Skip core dump stack traces while a game runs";
-    # mkdir and rm. A system unit's PATH is not the login shell's.
+    # System units need coreutils on PATH for mkdir and rm.
     path = [pkgs.coreutils];
     serviceConfig = {
       Type = "oneshot";
-      # The unit has to stay "active" after ExecStart returns, or systemd would
-      # consider it finished and never run ExecStop.
+      # Stay active after ExecStart so ExecStop runs on stop.
       RemainAfterExit = true;
       ExecStart = pkgs.writeShellScript "game-coredump-quiet-start" ''
         mkdir -p /run/systemd/coredump.conf.d

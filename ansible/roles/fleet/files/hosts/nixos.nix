@@ -113,23 +113,21 @@ in {
   # Zen kernel for lower desktop and gaming latency.
   boot.kernelPackages = pkgs.linuxPackages_zen;
 
-  # Host-level options needed by user features below.
-  # 32-bit graphics, for the 32-bit Steam client and most games (gaming).
+  # Host-level options for user features below.
+  # 32-bit graphics for Steam and 32-bit games (gaming).
   hardware.graphics.enable32Bit = true;
 
-  # The GameMode daemon (gaming). ../systems/tweaks.nix configures it; this
-  # turns it on and puts the accounts that play in its group.
+  # GameMode daemon (gaming); settings live in ../systems/tweaks.nix.
   programs.gamemode.enable = true;
 
-  # The Sunshine game-stream host (sunshine), with the access it needs to
-  # capture a screen.
+  # Sunshine game-stream host (sunshine) with screen capture and firewall.
   services.sunshine = {
     enable = true;
     capSysAdmin = true;
     openFirewall = true;
   };
 
-  # Passwordless sudo, for the accounts that asked for it.
+  # Passwordless sudo for gen.
   security.sudo.extraRules = [
     {
       users = ["gen"];
@@ -143,15 +141,13 @@ in {
   ];
 
   users.users = {
-    # linger keeps gen's systemd user units running without a login session,
-    # which openclaw and journal-agent need. The groups are gamemode (gaming)
-    # and networkmanager (vpn).
+    # Keep user units running without a login (openclaw, journal-agent).
     gen = {
       linger = true;
       # Appended after groups in ../users/gen.nix.
       extraGroups = lib.mkAfter ["gamemode" "networkmanager"];
     };
-    # media drives NetworkManager through the vpn feature only.
+    # Allow media to use NetworkManager for VPN.
     media.extraGroups = ["networkmanager"];
   };
 
@@ -176,7 +172,7 @@ in {
         ../features/quarto/home.nix
         ../features/deadlock-modding/home.nix
       ];
-      # The same release as the system, so the two cannot drift.
+      # Match system.stateVersion above.
       home.stateVersion = "26.05";
     };
     media = {
@@ -185,7 +181,7 @@ in {
     };
   };
 
-  # Keep this PC awake when no display is connected, so headless runs do not sleep.
+  # Block sleep when no display is connected (headless runs).
   systemd.services.stay-awake-without-display = {
     description = "Keep this PC awake when no display is connected";
     after = ["dbus.socket" "systemd-logind.service" "systemd-udevd.service"];

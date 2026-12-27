@@ -3,7 +3,7 @@
 
 - name: Render the workspace as a file tree
   ansible.builtin.command:
-    # Pass `--` so `$0` is the placeholder and docs_tree_args become `$1..`.
+    # Pass `--` so docs_tree_args become `$1..`.
     argv: >-
       {{ ['bash', '-c', 'git ls-files | tree --fromfile -a "$@"', '--']
          + docs_tree_args }}

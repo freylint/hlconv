@@ -1,6 +1,5 @@
 # OpenClaw AI assistant gateway (per-user systemd service).
-# Marked insecure in nixpkgs for LLM prompt-injection risk; allowed by exact
-# version in ../../flake.nix.
+# Allowed by exact version in ../../flake.nix (nixpkgs marks it insecure).
 {
   lib,
   pkgs,

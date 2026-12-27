@@ -14,8 +14,7 @@
     hash = "sha256-0EyB5VsyzGYTILRXTdOfUBv0zd7rMtR6UEYxsERqLwg=";
   };
 
-  # Patch the bundled Linux native library so libstdc++.so.6 resolves from the
-  # Nix store instead of a global FHS path.
+  # Patch bundled native lib to load libstdc++.so.6 from the Nix store.
   sourceio =
     pkgs.runCommand "sourceio-6.1.0" {
       nativeBuildInputs = [pkgs.patchelf];
@@ -50,18 +49,15 @@
   };
 in {
   home.packages = with pkgs; [
-    # Source 2 asset decompiler (CLI) and VPK GUI/CLI packer (`vpkedit` and
-    # `vpkeditcli`).
+    # Source 2 decompiler CLI and VPK packer (vpkedit, vpkeditcli).
     source2viewer-cli
     vpkedit
 
-    # 3D modeling. The SourceIO and MCP for Blender add-ons are installed and
-    # enabled below.
+    # 3D modeling (SourceIO and MCP add-ons are linked below).
     blender
     mcpForBlender
 
-    # Wine and Proton helpers for Windows-only tools like CSDK,
-    # `resourcecompiler.exe`, and the `Source2Viewer.exe` GUI.
+    # Wine and Proton helpers for Windows tools (CSDK, resourcecompiler, Source2Viewer GUI).
     wineWow64Packages.stable
     winetricks
     protontricks
@@ -72,8 +68,7 @@ in {
     ffmpeg
   ];
 
-  # SourceIO add-on for Blender, linked into Blender's user scripts folder and
-  # enabled at startup before Blender loads add-ons.
+  # Link and enable the SourceIO Blender add-on at startup.
   xdg.configFile."blender/${blenderSeries}/scripts/addons/SourceIO".source = sourceio;
   xdg.configFile."blender/${blenderSeries}/scripts/startup/enable_sourceio.py".text = ''
     import bpy
@@ -88,8 +83,7 @@ in {
         pass
   '';
 
-  # MCP for Blender add-on, linked into Blender's user scripts folder and
-  # enabled at startup.
+  # Link and enable the MCP for Blender add-on at startup.
   xdg.configFile."blender/${blenderSeries}/scripts/addons/blender_mcp.py".source = "${mcpForBlenderSrc}/addon.py";
   xdg.configFile."blender/${blenderSeries}/scripts/startup/enable_blender_mcp.py".text = ''
     import bpy

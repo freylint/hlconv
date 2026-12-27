@@ -1,27 +1,27 @@
 # Breeze Dark colour palette, exported as `lib.breeze` by ./flake.nix.
 {
-  # Window background: title bars, menus, side panels.
+  # Window chrome (title bars, menus, panels).
   window = "#31363b";
-  # View background: text views, the editor surface, the terminal.
+  # Main view (editor, terminal).
   view = "#1b1e20";
-  # Alternate background: current line, hovers, inset blocks.
+  # Alternate surface (current line, hover, inset).
   alternate = "#232629";
-  # Between those two, which is what Breeze gives a side bar.
+  # Sidebar background.
   sidebar = "#2a2e32";
   # Border / separator.
   border = "#4d4d4d";
   text = "#fcfcfc";
   # Inactive or disabled text.
   textDim = "#7f8c8d";
-  # Source-code text: the default foreground inside a file.
+  # Default code text.
   code = "#cfcfc2";
-  # Selection and focus: the focus ring, and the bar's active workspace.
+  # Selection, focus ring, and active workspace.
   highlight = "#3daee9";
   link = "#1d99f3";
-  # The positive, neutral and negative set: added, changed, error.
+  # Status colours: added, changed, error.
   positive = "#27ae60";
   neutral = "#f67400";
   negative = "#da4453";
-  # Breeze yellow: control-flow keywords and match hints.
+  # Keywords and match hints.
   yellow = "#fdbc4b";
 }
