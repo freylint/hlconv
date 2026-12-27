@@ -1,57 +1,13 @@
-# GRAPH CHECKS ACROSS THE ANSIBLE/NIX BOUNDARY, run before Nix does.
+# Graph checks across the Ansible/Nix boundary (part of `check`, run before Nix).
 #
-# This directory is what used to be bin/check_graph.py. It keeps the one
-# real win of that design: a single step that sees every role, every host and
-# every capability at once can check the GRAPH, and no amount of narrowing the
-# option universe looks at that.
-#
-# It is a step of the `check` operation, not an operation of its own, which is
-# why it lives in a subdirectory. The role's operations are the task files
-# directly under ../, and ./operations.yml holds that set to four places at
-# once.
-#
-# Here is what each file catches that the Nix side cannot. The numbers are the
-# ones the python checker used, kept so that the comments all over this repo
-# that cite "check (13)" still find their check.
-#
-#   ./flake.yml             where the flake is, found rather than trusted, by
-#                           the one tracked flake.lock; (12) the inventory's
-#                           declaration of it. ../check.yml includes this one
-#                           FIRST, because everything the gate does is built
-#                           from that path
-#   ./roles.yml             (2) a dependency on a role that does not exist,
-#                           (3) a `composes:` line that disagrees with the
-#                           role's files, (6) the set of roles
-#   ./operations.yml        (6)-(9), (16), (19): one role's operations agreeing
-#                           in all four places at once, plus the three tag
-#                           traps. Included once per role.
-#   ./plays-fleet.yml       (10) the gate play tagged `always` and the install
-#                           play tagged `never`, (11) a --limit that keeps the
-#                           gate play in range
-#   ./plays-cicd.yml        (16)'s `never` on the play that switches this
-#                           machine
-#   ./plays-docs.yml        (19)'s FLIPPED rule: `never` on a read-only
-#                           operation is the bug
-#   ./refs.yml              (13) a relative path in a comment that does not
-#                           resolve, (14) the same for markdown links
-#   ./collapsed-units.yml   (18) a collapsed unit still carrying a flake output
-#                           set, and the positive half: each one parses and is
-#                           a value a module list can take
-#
-# TWO CHECKS ARE GONE, and both because what they checked is gone with them:
-#
-#   (15) the shell copy of the flake-discovery rule agreeing with the python
-#        one. roles/cicd/files/lib/flake.sh carried that rule in bash because
-#        the cicd role's two shell scripts needed the answer before any python
-#        this flake pins exists. Those scripts are task files now and ask
-#        ./flake.yml, so there is one copy inside the repo's tooling and
-#        nothing left to compare. install.sh keeps its own inline copy on
-#        purpose and was never checked, for the reason written there.
-#
-#   the PyYAML guards. The python checker and compiler each began by failing
-#   with "this needs PyYAML", because both were loose scripts that could be run
-#   by any interpreter on PATH. Ansible brings its own YAML reader, so there is
-#   no interpreter left to guess at.
+#   ./flake.yml             (12) single tracked flake.lock matches inventory `flake_subdir`
+#   ./roles.yml             (2,3,6) role metadata, dependencies, and no `.nix.j2` templates
+#   ./operations.yml        (6-9,16,19) role operations match across task files, meta, specs, and playbooks
+#   ./plays-fleet.yml       (10,11) gate tagged `always`, install tagged `never`, CLI `--limit` includes gate
+#   ./plays-cicd.yml        (16) `cicd` deploy play tagged `never`
+#   ./plays-docs.yml        (19) read-only `docs` plays not tagged `never`
+#   ./refs.yml              (13,14) relative paths in comments and markdown links resolve
+#   ./collapsed-units.yml   (18) unit files are plain NixOS modules with no flake wrapper
 - name: The graph checks' own constants
   ansible.builtin.include_vars:
     file: graph.yml
@@ -65,15 +21,12 @@
 - name: The roles
   ansible.builtin.include_tasks: graph/roles.yml
 
-# One role at a time, each followed by the checks that belong to it alone. The
-# four flags are named decisions, not branches on a role name: see
-# ./operations.yml.
+# Check each role's operations and plays.
 - name: The fleet's operations
   ansible.builtin.include_tasks: graph/operations.yml
   vars:
     op_role: fleet
-    # The fleet's rule is narrower: `import_role` is wrong here only for an
-    # entry point that has a REQUIRED argument, because that is the failure.
+    # Fleet allows import_role only when the entry point has no required args.
     op_import_forbidden: false
     op_never_escape: true
 

@@ -1,6 +1,4 @@
-# Google Antigravity, as a home-manager module. It mirrors the two Claude
-# modules in one file: a window (../ai/home.nix) and a terminal tool
-# (../claude-code/home.nix).
+# Google Antigravity IDE and CLI (agy).
 {
   config,
   lib,
@@ -57,9 +55,7 @@
 in {
   # Both of these are unfree. allowUnfree is set in ../../systems/base.nix.
   home.packages = [
-    # The editor. Use the plain package so its built-in terminal runs on the
-    # host instead of inside a bubblewrap FHS sandbox, where NoNewPrivs blocks
-    # sudo and hides /etc/NIXOS. The FHS build is pkgs.antigravity-ide-fhs.
+    # Plain package (not -fhs) so its terminal runs on the host without NoNewPrivs.
     pkgs.antigravity-ide
   ];
 

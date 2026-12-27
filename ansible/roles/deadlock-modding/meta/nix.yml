@@ -1,13 +1,7 @@
-# ../../fleet/tasks/graph/roles.yml reads this file. Ansible itself does not.
-#
-# This role unpacks locally installed Deadlock game files into ../files/gameassets so
-# modding tools can inspect them. It builds no Nix config and reaches no remote
-# host.
+# Graph metadata read by ../../fleet/tasks/graph/roles.yml.
+# Unpacks, decompiles, builds, and injects local Deadlock mods.
 tier: tooling
 composes: false
 
-# Operations checked in four places: ../tasks/unpack.yml,
-# ../tasks/decompile.yml, ../tasks/build.yml, ../tasks/inject.yml,
-# this list, ./argument_specs.yml, and
-# ../../../deadlock-modding.yml.
+# Must match tasks/*.yml, ./argument_specs.yml, and ../../../deadlock-modding.yml.
 operations: [unpack, decompile, build, inject]

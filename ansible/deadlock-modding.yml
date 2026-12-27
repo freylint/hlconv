@@ -1,9 +1,7 @@
 # Run the Deadlock modding pipeline (unpack, decompile, build, inject).
 # Each stage skips cleanly when Deadlock or deadlock-mod-manager is missing.
 #
-# This is separate from ./playbook.yml on purpose. That playbook deploys the
-# fleet and always runs the gate first. These plays only act on the local
-# checkout and local game/mod-manager state.
+# Separate from ./playbook.yml because these plays only touch local game and mod files.
 #
 #   ansible-playbook deadlock-modding.yml
 #   ansible-playbook deadlock-modding.yml --check

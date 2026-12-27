@@ -1,24 +1,4 @@
-# The machine called 'nixos'.
-#
-# A PLAIN NixOS module. It imports the systems it is built from and sets its own
-# options, the way any NixOS configuration does. ../flake.nix sweeps this
-# directory, so this file existing is what makes `nixosConfigurations.nixos`
-# exist, and adding a machine is adding a file beside it.
-#
-# There is no composer any more. This used to be GENERATED, by
-# the host template that used to render this, out of YAML and 853 lines of Ansible that
-# resolved a role into systems, grew capability grants from whoever requested
-# them, and sorted the background units. .the composer then turned that into a
-# module list through a capability bus with tiers. All of it described things
-# the module system describes on its own, so what it produced is written out
-# here instead, once, where it can be read.
-#
-# What that costs: the derived lists are now maintained by hand. Adding the
-# `gaming` feature to an account means also granting the 32-bit graphics and
-# GameMode it needs, and adding its units to the background list in
-# ../systems/tweaks.nix. The composer did that bookkeeping. What it cost in
-# exchange was two languages holding the same facts, and a generated file that
-# looked authored.
+# Host 'nixos' NixOS module (picked up automatically by ../flake.nix).
 {
   pkgs,
   inputs,
@@ -107,50 +87,33 @@
     '';
   };
 in {
-  # Tier 1 used to order these. They are just imports: the fleet's own systems,
-  # then this machine's hardware. Module order still matters for list-valued
-  # options, so the order is the one the role declared.
   imports = [
-    # The fleet's own systems, then this machine's hardware.
+    # System modules (in merge order), then host hardware.
     ../systems/base.nix
     ../systems/desktop.nix
     ../systems/tweaks.nix
 
     ../systems/hardware-nixos.nix
 
-    # The home-manager settings every account gets, then one module per
-    # account. These are SYSTEM modules: ../users/gen.nix declares the user and
-    # its home-manager config together, which is why it is imported here and
-    # not into `home-manager.users` below.
+    # Shared home-manager defaults and per-user modules (system and home config together).
     ../users
     ../users/gen.nix
     ../users/media.nix
   ];
 
-  # The architecture this machine is. `fleet.host` used to set this from a
-  # `system` argument; a plain module sets the option directly.
   nixpkgs.hostPlatform = "x86_64-linux";
 
   networking.hostName = "nixos";
 
-  # NixOS' own compatibility marker: a fact about when this machine was
-  # installed, so it never follows the channel. ../flake.nix is on
-  # nixos-unstable and this stays at 26.05 on purpose.
+  # NixOS install release; keep pinned to 26.05 even on unstable.
   system.stateVersion = "26.05";
 
   time.timeZone = "America/New_York";
 
-  # linux-zen. ../systems/tweaks.nix explains what the zen patchset buys and
-  # what it costs, and reads nothing to find out which kernel it got.
+  # Zen kernel for lower desktop and gaming latency.
   boot.kernelPackages = pkgs.linuxPackages_zen;
 
-  # What the capability bus used to grant, written where it is asked for.
-  #
-  # Each line below existed as a `capabilities.<name>.config` function, granted
-  # only if some feature or account requested it. The request graph is gone;
-  # these are the grants it produced for this machine. The feature that wants
-  # each one is named so a removed feature takes its grant with it.
-  #
+  # Host-level options needed by user features below.
   # 32-bit graphics, for the 32-bit Steam client and most games (gaming).
   hardware.graphics.enable32Bit = true;
 
@@ -185,38 +148,16 @@ in {
     # and networkmanager (vpn).
     gen = {
       linger = true;
-      # mkAfter so these land AFTER the groups ../users/gen.nix sets, which is
-      # the order the capability bus produced when it appended them. Group
-      # membership is a set, so the order changes nothing a user can see; it
-      # keeps the derivation identical to the composed one, which is how this
-      # refactor was checked.
+      # Appended after groups in ../users/gen.nix.
       extraGroups = lib.mkAfter ["gamemode" "networkmanager"];
     };
     # media drives NetworkManager through the vpn feature only.
     media.extraGroups = ["networkmanager"];
   };
 
-  # No autologin, and no defaultSession.
-  #
-  # ../systems/desktop.nix runs greetd with tuigreet, and
-  # tuigreet is asked for `--remember --remember-user-session`, so it reopens on
-  # the account and session that last worked. Logging in is one Enter press.
-  #
-  # This IS a behaviour change, and it is deliberate. The old arrangement was
-  # "autologin gen, but only if gen logged in last", built as a unit that read
-  # the old greeter's state file and wrote a drop-in. greetd's own autologin is
-  # `initial_session`, which logs in on every boot with no condition, so the
-  # old behaviour cannot be reproduced exactly.
-  #
-  # It is also what broke this machine once. Autologin never shows the greeter,
-  # so when a second session was installed there was no way to reach it. A
-  # greeter you can see, that remembers what you picked, costs one keypress and
-  # cannot fail that way.
+  # No autologin; tuigreet remembers the last user and session.
 
-  # The accounts, and the per-account features each one gets.
-  #
-  # `imports` is an ordinary home-manager module list. The order is the one the
-  # account authored, because list-valued options merge in module order.
+  # Per-user home-manager modules.
   home-manager.users = {
     gen = {
       imports = [

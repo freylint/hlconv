@@ -1,12 +1,5 @@
-# Journal agent: a systemd user service and 30-minute timer that wakes the
-# system from sleep (`WakeSystem=true`), inhibits sleep while running, keeps
-# the journal submodule synced with origin, moves the top [AI:O] or [AI:R] task
-# from TODO to In-Progress, and runs `agy --print` until it is done.
-#
-# This is a home-manager module, imported per account from ../../hosts/nixos.nix.
-# It stays per-user because `agy`, git SSH keys, and the local checkout all
-# belong to the user account, and `users.users.gen.linger` keeps the timer
-# firing even when no login session is open.
+# Systemd user service and 30m timer that syncs the journal and runs agy on the top [AI:O]/[AI:R] task.
+# Runs per-user (with linger in ../../hosts/nixos.nix) so it can use user git keys and the local checkout.
 {
   config,
   lib,

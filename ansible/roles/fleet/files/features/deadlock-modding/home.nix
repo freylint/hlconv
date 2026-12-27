@@ -1,12 +1,5 @@
-# Deadlock mod development: Source 2 asset extraction, VPK packing, Blender,
-# and Wine for Windows-only Valve compilers (CSDK / resourcecompiler.exe).
-#
-# This is a home-manager module, imported per account.
-#
-# Two pieces this workflow also uses live elsewhere:
-#   - `deadlock-mod-manager`, `steam-run`, and `proton-ge-bin` come from
-#     ../gaming/home.nix.
-#   - `vm.max_map_count` is raised in ../../systems/tweaks.nix.
+# Deadlock mod tools: Source 2 extraction, VPK packing, Blender add-ons, and Wine.
+# Also uses ../gaming/home.nix (mod manager, Proton) and ../../systems/tweaks.nix (vm.max_map_count).
 {
   config,
   lib,
@@ -120,11 +113,7 @@ in {
     };
   };
 
-  # Needed when running single-file .NET apps like `Source2Viewer.exe` under
-  # Wine, so bundle extraction does not fail on missing Windows temp paths.
-  #
-  # Uses `systemd.user.sessionVariables` rather than `home.sessionVariables`
-  # because the greeter does not source `hm-session-vars.sh` (see
-  # ../gaming/home.nix).
+  # Cache dir for single-file .NET apps (like Source2Viewer.exe) under Wine.
+  # Set via systemd.user.sessionVariables so GUI launches inherit it.
   systemd.user.sessionVariables.DOTNET_BUNDLE_EXTRACT_BASE_DIR = "${config.home.homeDirectory}/.cache/dotnet_bundle_extract";
 }

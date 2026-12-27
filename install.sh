@@ -1,17 +1,5 @@
 #!/usr/bin/env bash
-# The starting point: make sure Nix is there, then open this flake's dev shell.
-# It works on a host with no Nix yet.
-#
-# The dev shell is where the tools live: ansible, nixos-anywhere, mkpasswd,
-# alejandra, shfmt, nil, statix, deadnix, nix-tree. It aliases `deploy` and
-# `fmt` to the cicd role's two operations, and it puts `fleet` and
-# `fleet-check` on PATH for the orchestration in ./ansible. So getting into the
-# shell is all this script has to do. If Nix is already there,
-# this is just a wrapper around `nix develop`.
-#
-# The SHELL ITSELF prints the current list, and that is the copy to trust. This
-# comment said `nixos-facter` for a while after that package was dropped from
-# the flake, BECAUSE NOTHING READS A COMMENT.
+# Ensure Nix is installed, then open the repo dev shell (or run a subcommand).
 #
 # Usage: ./install.sh [d [deploy args...] | m|modding [modding args...] | t|task [systemctl args...]] [--nix-yes] [--no-nix] [-- <command> [args...]]
 #   d            deploy THIS machine now, with the switch confirmation skipped
@@ -22,74 +10,13 @@
 #   -h         this help
 #   --         run <command> inside the dev shell instead of an interactive one
 #
-# Opening the shell CHANGES NOTHING on this machine. It prints what is there
-# and waits. Updating this machine means typing `deploy`. Anything fleet-wide
-# means typing `fleet`.
-#
-# `d`, `m` (`modding`), and `t` (`task`) are the exceptions. `d` runs the deploy
-# and skips the confirmation. So it activates a new system generation on this
-# machine with nothing else asked. It is the hands-off version of what the
-# shell's `deploy` alias does by hand. `m` / `modding` runs the Deadlock
-# modding playbook inside the dev shell. `t` / `task` starts the
-# `journal-agent` systemd user service right away instead of waiting for
-# `journal-agent.timer`.
-#
-# For what any of this is, start at ./README.md. This script sits at the top of
-# the repo, above the flake it opens.
-#
-# With no command, the shell is interactive, and that is what makes the
-# `deploy`, `fmt` and `tree` aliases work. A command passed after `--` is
-# exec'd straight away, so aliases do NOT apply. Spell the path out, or name
-# something that is a real program in the shell:
-#
-#   ./install.sh -- bash -c \
-#     'cd ansible && ansible-playbook cicd.yml --tags format'
-#                                        (what `fmt-c` aliases to)
-#   ./install.sh -- bash -c 'git ls-files | tree --fromfile -a -L 2'
-#                                        (what `tree -L 2` aliases to)
-#   ./install.sh -- ansible-doc -t role -r ansible/roles cicd
-#                                        (what the two cicd operations take)
-#   ./install.sh -- fleet-check
-#
-# This `-- <command>` form is how a caller with no terminal, like CI or an
-# agent, is meant to reach this repo's tools at all. The flake pins the
-# toolchain, and none of it is on a plain login's PATH. `tree` is the worked
-# example. Outside the shell it is not installed on this fleet's hosts. Inside,
-# it is the binary the flake pins, and the alias feeds it `git ls-files`, which
-# hands over .gitignore's own rules for free. It used to matter far more: a
-# vendored submodule under ansible/roles/fleet/files/pkg/ held 5246 files that
-# git reported as one entry, and a bare `tree` walked all of them. That
-# submodule is gone. AGENTS.md states the rule for agents.
-#
-# The example here used to be `nixpkgs-fmt .`, which exec'd a binary the shell
-# does not have.
+# Opening the shell changes nothing on this host. `d`, `m`, and `t` run right away.
+# Commands passed after `--` run via `nix develop -c`, so shell aliases do not apply.
 set -euo pipefail
 
-# The repo root is where this script sits. The flake is in a subdirectory of it
-# (ansible/roles/fleet/files/), so `nix develop` has to be pointed at that
-# subdirectory, not at the checkout.
-#
-# We find the subdirectory instead of naming it here, using the rule and the
-# reasons in ansible/roles/fleet/tasks/graph/flake.yml: the flake root is the
-# directory of the ONE tracked flake.lock. The fleet pins everything from one
-# lock, which is why there is exactly one, and real confusion is a hard failure
-# rather than a guess.
-#
-# The lock is the marker, and either name would do today: the tree holds one
-# flake.nix and one flake.lock, in the same directory. The lock is the one that
-# stayed right through every move. The rule used to be nesting over tracked
-# `*flake.nix`, the root flake being the one whose directory held all the
-# others, which needed a count and a containment test. See
-# ansible/roles/fleet/tasks/graph/flake.yml for the counts it went through.
-#
-# This is the LAST remaining second copy of the rule, and it is kept on
-# purpose, because this is the bootstrap. It runs before Nix exists, and so
-# before the ansible this flake pins exists, so it cannot ask the graph checks
-# and it cannot read the inventory that declares the answer. There used to be a
-# third copy, in bash, in the cicd role's files/lib/flake.sh, with a graph
-# check comparing it against a fourth in python. Those are task files now and
-# read `flake_subdir` straight from the inventory. The fallback below is for a
-# tarball with no git.
+# Find the flake directory from the single tracked flake.lock.
+# Kept inline because this script runs before Nix or Ansible exists.
+# Falls back to ansible/roles/fleet/files outside a git checkout.
 REPO_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 discover_flake_subdir() {
   local -a locks=()
@@ -131,11 +58,7 @@ usage() {
 assume_yes=0 no_install=0 deploy=0 modding=0 task=0
 while [[ $# -gt 0 ]]; do
   case $1 in
-    # These are subcommands, not flags. They replace the shell instead of
-    # setting it up. Everything after them is handed to the command they run,
-    # so they break the loop the way `--` does.
-    # `./install.sh d -e cicd_deploy_check=true` is a dry run, and the
-    # no-confirmation setting below is still passed.
+    # Subcommands replace the shell; forward all remaining args to them.
     d)
       deploy=1
       shift
@@ -193,21 +116,16 @@ if ((task)); then
   exit 0
 fi
 
-# Both of these are tracked, so a checkout has them. flake.nix used to be
-# generated, which meant a fresh checkout had none and this script carried a
-# pinned `nix-shell` to render one before it could open the real shell. See
-# ansible/roles/fleet/files/flake.nix, on why that went.
+# Verify flake files exist before installing Nix or opening the shell.
 [[ -f $FLAKE_DIR/flake.nix ]] || die "no flake.nix in $FLAKE_DIR"
 [[ -f $FLAKE_DIR/flake.lock ]] \
   || die "no flake.lock in $FLAKE_DIR, so nothing pins this fleet's tools"
 
-# This flake's devShell exists only for x86_64-linux. Say so now, instead of
-# failing after a 30 MB installer download.
+# Fail early on unsupported platforms before downloading Nix.
 [[ $(uname -s) == Linux ]] || die "this flake's dev shell is x86_64-linux only (this is $(uname -s))"
 [[ $(uname -m) == x86_64 ]] || die "this flake's dev shell is x86_64-linux only (this is $(uname -m))"
 
-# A fresh install, or a fresh login shell, often has /nix filled in but the
-# profile not sourced yet. So look past PATH before deciding Nix is missing.
+# Source Nix profile scripts in case /nix is installed but not yet on PATH.
 load_nix() {
   command -v nix >/dev/null && return 0
   local p
@@ -230,9 +148,7 @@ install_nix() {
   [[ $no_install == 0 ]] || die "Nix is not installed and --no-nix was given"
   command -v curl >/dev/null || die "curl is required to download the Nix installer"
 
-  # A multi-user install needs root to make /nix, the build users and the
-  # daemon unit. Without root, fall back to a single-user install under the
-  # caller's $HOME.
+  # Use multi-user install with root, or single-user fallback under $HOME.
   local mode=(--daemon) kind="multi-user (daemon)"
   if [[ $EUID -ne 0 ]] && ! sudo -n true 2>/dev/null && ! sudo -v 2>/dev/null; then
     mode=(--no-daemon)
@@ -257,23 +173,7 @@ install_nix() {
 load_nix || install_nix
 log "Using $(nix --version 2>/dev/null || echo nix)"
 
-# This comes before the general branch below, because the deploy is spelled out
-# here rather than reached as a command in the shell. The dev shell offers it as
-# an ALIAS (see flake.nix, `alias deploy=`), and an alias does not exist for
-# `nix develop -c`. That is the same reason the header's examples spell their
-# commands out.
-#
-# It used to exec a script, ansible/roles/cicd/files/deploy.sh, by full path.
-# That operation is a task file now, so this enters it the way
-# ansible/cicd.yml does. The two `-e` settings are what the script's `-y` was:
-# really switch, and do not stop to ask. The role defaults to neither, because
-# a prompt protects a person at a terminal and protects a hands-off run not at
-# all.
-#
-# We still run it inside the dev shell, even though the fleet CLI it reaches
-# needs nothing but Nix. Keeping it inside makes `./install.sh d` exactly "open
-# the shell, run deploy", so there is no second environment to think about when
-# something misbehaves. It also means `ansible-playbook` is the flake's.
+# Run deploy inside the dev shell with confirmation off (`nix develop -c` has no shell aliases).
 if ((deploy)); then
   [[ -f $REPO_DIR/ansible/cicd.yml ]] \
     || die "no ansible/cicd.yml in $REPO_DIR, so there is no deploy to run"

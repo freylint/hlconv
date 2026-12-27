@@ -33,7 +33,7 @@ in {
       Environment = [
         # Disable self-updates/auto-install inside the read-only /nix/store package.
         "OPENCLAW_NIX_MODE=1"
-        # Set explicitly per upstream Nix guidance.
+        # Required for Nix-installed OpenClaw.
         "OPENCLAW_STATE_DIR=${stateDir}"
         "OPENCLAW_CONFIG_PATH=${stateDir}/openclaw.json"
       ];
