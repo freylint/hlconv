@@ -18,9 +18,9 @@ No mod or toolchain files were edited here, because this run is an audit.
 
 ## Changes Since Last Audit
 
-Since the last audit (`3090a96`), no `deadlock-modding` mod or toolchain files changed on `staging` (`3090a96..1d16480` only touched the minimal alarm app, `journal-agent`, and journal submodule pointers).
-All baseline counts (18 toolchain files, 2,059 lines; 3 mod folders, 12 files, 481,738 bytes) and open findings from `3090a96` remain active (verified by `./install.sh m --tags build --check` still skipping `commend_party_disabler` and `sha256sum build/*/pak01_dir.vpk` still matching).
-This run adds four details: `journal.html` and `journal.pdf` in `build/`, hardcoded `ansible/roles/deadlock-modding/files/` paths instead of `role_path`, always-changed temp staging writes in all four compilers, and ignored XML `.text`/`.tail` nodes in `vrf.py`.
+Since the last audit (`711faff`), no `deadlock-modding` mod or toolchain files changed on `staging` (`711faff..74b458d` only updated the journal submodule pointer).
+All baseline counts (18 toolchain files, 2,059 lines; 3 mod folders, 12 files, 481,738 bytes) and open findings from `711faff` remain active (verified by `./install.sh m --tags build --check` still skipping `commend_party_disabler` and `sha256sum build/*/pak01_dir.vpk` still matching).
+This run adds two details: duplicated stock-decompile plus SHA-256 checks across `decompile.yml` and `discover.yml`, and an unconditional `used_nums` folder scan in `inject.yml` even when reusing an existing VPK slot.
 
 Previously resolved items on `staging`:
 
@@ -116,14 +116,15 @@ Optionally loop over compiler tasks in [build.yml](../ansible/roles/deadlock-mod
 
 [discover.yml](../ansible/roles/deadlock-modding/tasks/build/discover.yml#L18-L112) embeds 95 lines of Python.
 [inject.yml](../ansible/roles/deadlock-modding/tasks/inject.yml#L67-L406) embeds 49 lines (lines 67-115) plus 233 lines (lines 174-406).
-This inline code contains four internal duplicates:
+This inline code contains five duplicates:
 
 - `def sha256(path: pathlib.Path)` is copied verbatim in [discover.yml](../ansible/roles/deadlock-modding/tasks/build/discover.yml#L35-L40) and [inject.yml](../ansible/roles/deadlock-modding/tasks/inject.yml#L194-L199).
 - `other_orders` and `order = (max(other_orders) + 1) if other_orders else 0` appear twice in a row in [inject.yml](../ansible/roles/deadlock-modding/tasks/inject.yml#L260-L273); the first copy is redundant.
 - The `addon_vpk_path` and `cache_vpk_path` hash-check and `copy_file_atomic` sync block appears twice in [inject.yml](../ansible/roles/deadlock-modding/tasks/inject.yml#L224-L296): once in `live_only` (lines 224-232) and again in the full-inject branch (lines 287-296).
 - Both Python scripts in `inject.yml` separately parse `.dmm.json` and `state.json` (`local-config`).
+- [discover.yml](../ansible/roles/deadlock-modding/tasks/build/discover.yml#L74-L97) also repeats the same `Source2Viewer-CLI -d` stock-decompile and SHA-256 comparison pattern that [decompile.yml](../ansible/roles/deadlock-modding/tasks/decompile.yml#L87-L138) runs in Ansible tasks.
 
-**Fix:** Move these scripts into real Python files under `ansible/roles/deadlock-modding/files/scripts/` sharing `sha256`, `sync_vpk_files`, and DMM state loading so they can be linted and tested.
+**Fix:** Move these scripts into real Python files under `ansible/roles/deadlock-modding/files/scripts/` sharing `sha256`, stock decompile/compare, `sync_vpk_files`, and DMM state loading so they can be linted and tested.
 
 ### Medium: Repeated Ansible tool checks, path resolution, and DMM checks
 
@@ -159,8 +160,9 @@ Also, `sourceioSrc` (`6.1.0`, lines 12-15) and `mcpForBlenderSrc` (`2.7.0`, line
 - In [discover.yml](../ansible/roles/deadlock-modding/tasks/build/discover.yml#L121-L126), `deadlock_modding_build_targets` is never used anywhere, and `from_json` parses `deadlock_modding_build_discover_run.stdout` 6 separate times.
 - In [decompile.yml](../ansible/roles/deadlock-modding/tasks/decompile.yml#L97), `register: deadlock_modding_decompile_run` is never referenced.
 - In [discover.yml](../ansible/roles/deadlock-modding/tasks/build/discover.yml#L58-L72), unknown file extensions set `comp_ext` and `base_compiled` to `None`, so they fall into the `"new non-SVG file needs resourcecompiler.exe"` error instead of reporting an unsupported file type.
+- In [inject.yml](../ansible/roles/deadlock-modding/tasks/inject.yml#L238-L259), `used_nums` scans `addons_dir.iterdir()` and `dmm_mods.items()` even when `existing.get("enabled") and existing.get("currentVpks")` is true and `used_nums` is never used.
 
-**Fix:** Drop the dead `else:` branch, handle `comp_ext is None` separately, parse `from_json` once and reuse it, and remove the unused `register` in `decompile.yml`.
+**Fix:** Drop the dead `else:` branch, handle `comp_ext is None` separately, parse `from_json` once and reuse it, remove the unused `register` in `decompile.yml`, and move the `used_nums` scan inside the `else:` branch in `inject.yml`.
 
 ### Low: Unconditional `stop_dmm` in `install.sh` and non-idempotent VPK builds
 
