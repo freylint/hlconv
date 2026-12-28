@@ -18,9 +18,9 @@ No mod or toolchain files were edited here, because this run is an audit.
 
 ## Changes Since Last Audit
 
-Since the last audit (`711faff`), no `deadlock-modding` mod or toolchain files changed on `staging` (`711faff..74b458d` only updated the journal submodule pointer).
-All baseline counts (18 toolchain files, 2,059 lines; 3 mod folders, 12 files, 481,738 bytes) and open findings from `711faff` remain active (verified by `./install.sh m --tags build --check` still skipping `commend_party_disabler` and `sha256sum build/*/pak01_dir.vpk` still matching).
-This run adds two details: duplicated stock-decompile plus SHA-256 checks across `decompile.yml` and `discover.yml`, and an unconditional `used_nums` folder scan in `inject.yml` even when reusing an existing VPK slot.
+Since the last audit (`af95c1f`), no `deadlock-modding` mod or toolchain files changed on `staging` (`af95c1f..d011703` only updated the journal submodule pointer).
+All baseline counts (18 toolchain files, 2,059 lines; 3 mod folders, 12 files, 481,738 bytes) and open findings from `af95c1f` remain active (verified by `./install.sh m --tags build --check` still skipping `commend_party_disabler` and `sha256sum build/*/pak01_dir.vpk` still matching).
+This run adds two details: repeated derived game subpaths in `unpack.yml` and `inject.yml`, and the hardcoded SourceIO `6.1.0` version in `home.nix`.
 
 Previously resolved items on `staging`:
 
@@ -134,6 +134,7 @@ This inline code contains five duplicates:
 - `startswith('/')` path resolution appears 4 times across [unpack.yml](../ansible/roles/deadlock-modding/tasks/unpack.yml#L8-L11), [decompile.yml](../ansible/roles/deadlock-modding/tasks/decompile.yml#L4-L11), and [build.yml](../ansible/roles/deadlock-modding/tasks/build.yml#L7-L9).
   The default Steam Deadlock path is also built twice ([unpack.yml](../ansible/roles/deadlock-modding/tasks/unpack.yml#L7) and [inject.yml](../ansible/roles/deadlock-modding/tasks/inject.yml#L9)), and [inject.yml](../ansible/roles/deadlock-modding/tasks/inject.yml#L10-L15) builds the default DMM path twice in a row.
   Put default paths in `vars/main.yml` and add a `resolve_repo_path` filter.
+  Also store derived game subpaths once in facts: `{{ deadlock_modding_resolved_game_dir }}/game/citadel/pak01_dir.vpk` repeats 3 times in [unpack.yml](../ansible/roles/deadlock-modding/tasks/unpack.yml#L15-L55) (lines 15, 22, 55), and `{{ deadlock_modding_resolved_inject_game_dir }}/game/citadel/addons` repeats 4 times in [inject.yml](../ansible/roles/deadlock-modding/tasks/inject.yml#L37-L409) (lines 37, 117, 163, 409).
 - In [inject.yml](../ansible/roles/deadlock-modding/tasks/inject.yml#L55-L414), `deadlock_modding_resolved_inject_dmm_dir == deadlock_modding_default_dmm_dir` is checked 5 times (lines 59, 123, 140, 154, 413), `(deadlock_modding_dmm_running.stdout | default('') | trim | length) > 0` appears 4 times (lines 124, 130, 156, 414), and `'^deadlock-mod-manager( |$)'` appears 3 times (lines 55, 145, 147).
   Store them once in facts or vars.
 - [build.yml](../ansible/roles/deadlock-modding/tasks/build.yml#L15-L33) and [inject.yml](../ansible/roles/deadlock-modding/tasks/inject.yml#L32-L51) repeat the same multi-path `stat` check (`rejectattr('stat.exists')` and `map(attribute='stat.exists') | min`) to skip when files are missing, and `ansible/roles/deadlock-modding/files/gameassets` is repeated 3 times in [defaults/main.yml](../ansible/roles/deadlock-modding/defaults/main.yml#L4-L18) and 3 times in [argument_specs.yml](../ansible/roles/deadlock-modding/meta/argument_specs.yml#L23-L90).
@@ -150,9 +151,10 @@ Also, both `vrf_patch_laco_xml` ([vrf.py](../ansible/roles/deadlock-modding/filt
 
 [home.nix](../ansible/roles/fleet/files/features/deadlock-modding/home.nix#L73-L99) repeats the same 12-line Blender startup Python script for `enable_sourceio.py` (lines 73-84) and `enable_blender_mcp.py` (lines 88-99).
 Only the add-on name changes.
+In the same file, SourceIO version `6.1.0` is hardcoded twice: in the `sourceioSrc` URL ([line 13](../ansible/roles/fleet/files/features/deadlock-modding/home.nix#L12-L15)) and in `runCommand "sourceio-6.1.0"` ([line 19](../ansible/roles/fleet/files/features/deadlock-modding/home.nix#L18-L20)).
 Also, `sourceioSrc` (`6.1.0`, lines 12-15) and `mcpForBlenderSrc` (`2.7.0`, lines 30-35) are pinned external sources not yet listed in [upstream-pins.md](./upstream-pins.md).
 
-**Fix:** Replace both scripts with one `mkEnableAddon` helper or one startup script looping over `["SourceIO", "blender_mcp"]`, and record both pins in [upstream-pins.md](./upstream-pins.md).
+**Fix:** Replace both scripts with one `mkEnableAddon` helper or one startup script looping over `["SourceIO", "blender_mcp"]`, pull `sourceioVersion = "6.1.0";` into `let`, and record both pins in [upstream-pins.md](./upstream-pins.md).
 
 ### Low: Dead code, unused registers, and repeated `from_json` parsing
 
