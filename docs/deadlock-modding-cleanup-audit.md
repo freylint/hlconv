@@ -18,9 +18,9 @@ No mod or toolchain files were edited here, because this run is an audit.
 
 ## Changes Since Last Audit
 
-Since the last audit (`bf1a3ad`), no `deadlock-modding` mod or toolchain files changed on `staging` (`bf1a3ad..b367f4f` only touched the minimal alarm app, `journal-agent` repeat periods, and journal submodule pointers).
-All baseline counts and open findings from `bf1a3ad` remain active (verified by `./install.sh m --tags build --check` still skipping `commend_party_disabler` and `sha256sum build/*/pak01_dir.vpk` still matching).
-This run adds three details: case-sensitive extension replacement in the four compilers vs `discover.yml`, a misleading unknown-extension error in `discover.yml`, and repeated multi-path `stat` skip blocks plus repeated default `gameassets` paths.
+Since the last audit (`3090a96`), no `deadlock-modding` mod or toolchain files changed on `staging` (`3090a96..1d16480` only touched the minimal alarm app, `journal-agent`, and journal submodule pointers).
+All baseline counts (18 toolchain files, 2,059 lines; 3 mod folders, 12 files, 481,738 bytes) and open findings from `3090a96` remain active (verified by `./install.sh m --tags build --check` still skipping `commend_party_disabler` and `sha256sum build/*/pak01_dir.vpk` still matching).
+This run adds four details: `journal.html` and `journal.pdf` in `build/`, hardcoded `ansible/roles/deadlock-modding/files/` paths instead of `role_path`, always-changed temp staging writes in all four compilers, and ignored XML `.text`/`.tail` nodes in `vrf.py`.
 
 Previously resolved items on `staging`:
 
@@ -89,7 +89,7 @@ Keep them separate so each mod stays self-contained.
 
 [AGENTS.md](../AGENTS.md#L17) states: "Any workspace build outputs should be directly in the build folder not in any subfolders."
 [build.yml](../ansible/roles/deadlock-modding/tasks/build.yml#L10-L13), [inject.yml](../ansible/roles/deadlock-modding/tasks/inject.yml#L5), [defaults/main.yml](../ansible/roles/deadlock-modding/defaults/main.yml#L19-L22), and [argument_specs.yml](../ansible/roles/deadlock-modding/meta/argument_specs.yml#L94-L117) write and read `build/<mod>/pak01_dir.vpk`.
-Today `build/` holds 4 VPK subfolders (`build/chevron_crosshair/`, `build/commend_count/`, `build/commend_party_disabler/`, `build/vin_chevron/`) alongside flat outputs (`minimal-alarm.apk`, `vin_chevron-0.1.0.zip`, `vin_chevron-0.1.0.sha256`, `vin_chevron-0.1.0-notes.md`) that already sit directly in `build/`.
+Today `build/` holds 4 VPK subfolders (`build/chevron_crosshair/`, `build/commend_count/`, `build/commend_party_disabler/`, `build/vin_chevron/`) alongside flat outputs (`journal.html`, `journal.pdf`, `minimal-alarm.apk`, `vin_chevron-0.1.0.zip`, `vin_chevron-0.1.0.sha256`, `vin_chevron-0.1.0-notes.md`) that already sit directly in `build/`.
 [inject.yml](../ansible/roles/deadlock-modding/tasks/inject.yml#L259) already renames the file to `pakXX_dir.vpk` in Deadlock's `addons/` folder and [line 192](../ansible/roles/deadlock-modding/tasks/inject.yml#L192) copies it as `<mod>.vpk` in DMM's cache.
 
 **Fix:** Write VPKs directly to `build/<mod>.vpk` (for example `build/vin_chevron.vpk`), drop or update `deadlock_modding_build_pak_name` and `deadlock_modding_inject_pak_name` in `defaults/main.yml` and `argument_specs.yml`, and remove the 4 old `build/<mod>/` subfolders.
@@ -136,12 +136,14 @@ This inline code contains four internal duplicates:
 - In [inject.yml](../ansible/roles/deadlock-modding/tasks/inject.yml#L55-L414), `deadlock_modding_resolved_inject_dmm_dir == deadlock_modding_default_dmm_dir` is checked 5 times (lines 59, 123, 140, 154, 413), `(deadlock_modding_dmm_running.stdout | default('') | trim | length) > 0` appears 4 times (lines 124, 130, 156, 414), and `'^deadlock-mod-manager( |$)'` appears 3 times (lines 55, 145, 147).
   Store them once in facts or vars.
 - [build.yml](../ansible/roles/deadlock-modding/tasks/build.yml#L15-L33) and [inject.yml](../ansible/roles/deadlock-modding/tasks/inject.yml#L32-L51) repeat the same multi-path `stat` check (`rejectattr('stat.exists')` and `map(attribute='stat.exists') | min`) to skip when files are missing, and `ansible/roles/deadlock-modding/files/gameassets` is repeated 3 times in [defaults/main.yml](../ansible/roles/deadlock-modding/defaults/main.yml#L4-L18) and 3 times in [argument_specs.yml](../ansible/roles/deadlock-modding/meta/argument_specs.yml#L23-L90).
+- [deadlock-modding.yml](../ansible/deadlock-modding.yml#L59) and [build.yml](../ansible/roles/deadlock-modding/tasks/build.yml#L5) hardcode `ansible/roles/deadlock-modding/files/<mod>`. Tasks inside the role can use Ansible's built-in `role_path` instead.
 
-### Medium: `vrf_patch_laco_xml` substring matching edge case
+### Medium: `vrf_patch_laco_xml` substring match and ignored XML text
 
 In [vrf.py](../ansible/roles/deadlock-modding/filter_plugins/vrf.py#L172-L177), `vrf_patch_laco_xml` checks `str_sec.count(old_val.encode("utf-8") + b"\x00") != 1` without matching the start of a null-terminated entry, so a short value could match the tail of another string.
+Also, both `vrf_patch_laco_xml` ([vrf.py](../ansible/roles/deadlock-modding/filter_plugins/vrf.py#L137-L149)) and `_xml_trees_equal` ([vrf.py](../ansible/roles/deadlock-modding/filter_plugins/vrf.py#L189-L195)) only check tags, attributes, and child counts, ignoring `.text` and `.tail`. If someone edits text inside an XML tag, `vrf_patch_laco_xml` writes an unchanged `LaCo` block and validation still passes.
 
-**Fix:** Split `str_sec` on `b"\x00"` in `vrf_patch_laco_xml` and replace exact entries only.
+**Fix:** Split `str_sec` on `b"\x00"` in `vrf_patch_laco_xml` to replace exact entries only, fail on `.text`/`.tail` diffs in `vrf_patch_laco_xml`, and compare `.text`/`.tail` in `_xml_trees_equal`.
 
 ### Medium: Duplicate Blender startup script and untracked pins in `home.nix`
 
@@ -163,9 +165,9 @@ Also, `sourceioSrc` (`6.1.0`, lines 12-15) and `mcpForBlenderSrc` (`2.7.0`, line
 ### Low: Unconditional `stop_dmm` in `install.sh` and non-idempotent VPK builds
 
 - [install.sh](../install.sh#L193-L196) always passes `-e deadlock_modding_inject_stop_dmm=true` for `./install.sh m`, even on `--tags build` or `--check`, overriding the role's `false` default that allows live reruns.
-- [pack.yml](../ansible/roles/deadlock-modding/tasks/build/pack.yml#L11) hardcodes `changed_when: true` and always overwrites the output VPK in place.
+- [pack.yml](../ansible/roles/deadlock-modding/tasks/build/pack.yml#L11) hardcodes `changed_when: true` and always overwrites the output VPK in place. All four compilers ([compile-svg.yml](../ansible/roles/deadlock-modding/tasks/build/compile-svg.yml#L74), [compile-css.yml](../ansible/roles/deadlock-modding/tasks/build/compile-css.yml#L86), [compile-xml.yml](../ansible/roles/deadlock-modding/tasks/build/compile-xml.yml#L99), [compile-png.yml](../ansible/roles/deadlock-modding/tasks/build/compile-png.yml#L149)) also hardcode `changed_when: true` on writes inside the temporary staging folder, so every build reports changed tasks even when the packed VPK is identical.
 
-**Fix:** Drop the forced `stop_dmm=true` in `install.sh` if live reruns are preferred by default, and pack into the temp dir then compare SHA-256 against the existing output VPK before atomic replace (matching `inject.yml`).
+**Fix:** Drop the forced `stop_dmm=true` in `install.sh` if live reruns are preferred by default. Set `changed_when: false` on temp staging writes, pack into the temp dir, and compare SHA-256 against the existing output VPK before atomic replace (matching `inject.yml`).
 
 ## Recommended Order of Changes
 
