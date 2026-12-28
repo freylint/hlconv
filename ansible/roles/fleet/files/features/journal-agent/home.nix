@@ -98,7 +98,15 @@
       2. Move that item (and any indented continuation lines) from ## In-Progress to the bottom of ## TODO in ansible/roles/docs/files/journal/journal.qmd (NOT under ## Completed), so it runs again later. Do not delete it, and leave dated entries and other TODO items alone.
       3. Commit the finished work with a clear message.
 
-      If you are blocked, unsure, or cannot verify the result, leave the item as $task_marker under ## In-Progress and explain what blocked it."
+      If you are blocked, unsure, or cannot verify the result, leave the item as $task_marker under ## In-Progress and explain what blocked it.
+
+      End your final response with a short plain-text summary of what you did for implementation between these exact lines:
+      <<<IMPLEMENTATION_SUMMARY>>>
+      - what you built or changed
+      - checks run or skipped
+      - any blockers
+      <<<END_IMPLEMENTATION_SUMMARY>>>
+      Keep it short and plain. Do not put progress updates, markdown headings, code fences, or file:// links inside those markers."
             else
               prompt="Read AGENTS.md and ansible/roles/docs/files/journal/AGENTS.md first and follow their rules.
 
@@ -111,11 +119,22 @@
       2. Move that item (and any indented continuation lines) from ## In-Progress to under ## Completed in ansible/roles/docs/files/journal/journal.qmd. Do not delete it, and leave dated entries and other TODO items alone.
       3. Commit the finished work with a clear message.
 
-      If you are blocked, unsure, or cannot verify the result, leave the item as [AI:O] under ## In-Progress and explain what blocked it."
+      If you are blocked, unsure, or cannot verify the result, leave the item as [AI:O] under ## In-Progress and explain what blocked it.
+
+      End your final response with a short plain-text summary of what you did for implementation between these exact lines:
+      <<<IMPLEMENTATION_SUMMARY>>>
+      - what you built or changed
+      - checks run or skipped
+      - any blockers
+      <<<END_IMPLEMENTATION_SUMMARY>>>
+      Keep it short and plain. Do not put progress updates, markdown headings, code fences, or file:// links inside those markers."
             fi
 
             log_file="$(mktemp)"
             trap 'rm -f "$log_file"' EXIT
+
+            repo_head_before="$(git -C "$repo_dir" rev-parse HEAD 2>/dev/null || true)"
+            journal_head_before="$(git -C "$journal_dir" rev-parse HEAD 2>/dev/null || true)"
 
             run_started="$(date '+%Y-%m-%d %H:%M:%S %Z')"
             run_started_epoch="''${JOURNAL_AGENT_NOW:-$(date '+%s')}"
@@ -129,8 +148,12 @@
 
             python3 "${journalTasksScript}" record "$journal_file" "$state_file" "$run_started_epoch" "$agy_status" "$task_kind" "$task_period" "$top_task"
 
-            # Append the run log as a fenced code block under ## Journal -> ### Execution Logs.
-            python3 "${journalTasksScript}" log "$journal_file" "$log_file" "$run_started" "$run_finished" "$task_status" "$agy_status" "$top_task"
+            # Append an implementation summary block under ## Journal -> ### Execution Logs.
+            python3 "${journalTasksScript}" log "$journal_file" "$log_file" "$run_started" "$run_finished" "$task_status" "$agy_status" "$top_task" \
+              --repo-dir "$repo_dir" \
+              --repo-head-before "$repo_head_before" \
+              --journal-dir "$journal_dir" \
+              --journal-head-before "$journal_head_before"
 
             if [[ -n "$(git -C "$journal_dir" status --porcelain)" ]]; then
               git -C "$journal_dir" add -A

@@ -6,6 +6,7 @@ import math
 import os
 import pathlib
 import re
+import subprocess
 import sys
 import tempfile
 import time
@@ -21,6 +22,49 @@ UNIT_SECONDS = {
 # Match `- [AI:O]`, `- [AI:R]`, and `- [AI:R <period>]`.
 TASK_LINE_RE = re.compile(r"^- (\[AI:(?:(O)|(R)(?:\s+([^\]]+?))?)\s*\])")
 PERIOD_TOKEN_RE = re.compile(r"(\d+)([smhdw])", re.IGNORECASE)
+
+SUMMARY_START_MARKER = "<<<IMPLEMENTATION_SUMMARY>>>"
+SUMMARY_END_MARKER = "<<<END_IMPLEMENTATION_SUMMARY>>>"
+FENCE_OPEN_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
+FENCE_CLOSE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})[ \t]*$")
+ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
+FILE_LINK_RE = re.compile(r"\[([^\]]+)\]\(file://[^)]+\)")
+HEADING_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*$")
+IDLE_LINE_RE = re.compile(
+    r"^root agent idle;\s*waiting for \d+ background task\(s\) to finish\.?$",
+    re.IGNORECASE,
+)
+PROGRESS_LINE_PATTERNS = (
+    re.compile(r"^Waiting \d+ seconds\b", re.IGNORECASE),
+    re.compile(r"^I am (?:now )?waiting for\b", re.IGNORECASE),
+    re.compile(r"^Running .+ in the background\b", re.IGNORECASE),
+    re.compile(r"^GitHub Actions run .+ is (?:in_progress|queued)\b", re.IGNORECASE),
+    re.compile(r"Waiting for .+ to finish\.$", re.IGNORECASE),
+    re.compile(r"I will continue as soon as it finishes\.$", re.IGNORECASE),
+    re.compile(r"Next, I will .+\.$", re.IGNORECASE),
+)
+IMPL_HEADING_KEYWORDS = (
+    "what changed",
+    "what i did",
+    "what i found",
+    "what i checked",
+    "summary",
+    "implementation",
+    "changes",
+    "blocked",
+    "error",
+    "result",
+)
+SKIP_HEADING_KEYWORDS = (
+    "checks",
+    "check",
+    "commits",
+    "commit",
+    "git",
+    "skipped",
+    "unchecked",
+    "journal and commits",
+)
 
 DEFAULT_REMINDERS_HEADER = """# Reminders
 
@@ -123,21 +167,45 @@ def get_now() -> float:
     return time.time()
 
 
+def _fence_state_step(
+    line: str, in_fence: bool, fence_char: str, fence_len: int
+) -> tuple[bool, str, int, bool]:
+    """Advance CommonMark fence state for one line and report if it is a delimiter."""
+    stripped = line.rstrip("\r\n")
+    if not in_fence:
+        match = FENCE_OPEN_RE.match(stripped)
+        if match:
+            delim, info = match.group(1), match.group(2)
+            if delim[0] == "`" and "`" in info:
+                return False, "", 0, False
+            return True, delim[0], len(delim), True
+        return False, "", 0, False
+
+    match = FENCE_CLOSE_RE.match(stripped)
+    if match and match.group(1)[0] == fence_char and len(match.group(1)) >= fence_len:
+        return False, "", 0, True
+    return True, fence_char, fence_len, False
+
+
 def find_section_bounds(all_lines: list[str], heading_prefix: str) -> tuple[int | None, int | None]:
     """Return (start, end) line indices for a level-2 markdown section."""
     start = None
+    in_fence, fence_char, fence_len = False, "", 0
     for idx, line in enumerate(all_lines):
-        if line.startswith(heading_prefix):
-            start = idx + 1
-            break
+        was_in_fence = in_fence
+        in_fence, fence_char, fence_len, is_delim = _fence_state_step(
+            line, in_fence, fence_char, fence_len
+        )
+        if was_in_fence or is_delim:
+            continue
+        if start is None:
+            if line.startswith(heading_prefix):
+                start = idx + 1
+        elif line.startswith("## "):
+            return start, idx
     if start is None:
         return None, None
-    end = len(all_lines)
-    for idx in range(start, len(all_lines)):
-        if all_lines[idx].startswith("## "):
-            end = idx
-            break
-    return start, end
+    return start, len(all_lines)
 
 
 def collect_task_block(all_lines: list[str], idx: int, end: int) -> list[str]:
@@ -306,6 +374,302 @@ def cmd_record(
     return 0
 
 
+def clean_raw_output(raw_text: str) -> str:
+    """Normalize line endings and strip ANSI escape sequences."""
+    normalized = raw_text.replace("\r\n", "\n").replace("\r", "\n")
+    return ANSI_ESCAPE_RE.sub("", normalized).strip("\n")
+
+
+def simplify_markdown_links(text: str) -> str:
+    """Replace local file:// markdown links with their link text."""
+    return FILE_LINK_RE.sub(r"\1", text)
+
+
+def _collapse_and_cap(lines: list[str], max_lines: int, max_chars: int) -> str:
+    """Collapse extra blank lines and cap output by lines and characters."""
+    collapsed: list[str] = []
+    blank_run = 0
+    for line in lines:
+        if line.strip() == "":
+            blank_run += 1
+            if blank_run == 1 and collapsed:
+                collapsed.append("")
+        else:
+            blank_run = 0
+            collapsed.append(line.rstrip())
+
+    while collapsed and collapsed[-1] == "":
+        collapsed.pop()
+
+    if not collapsed:
+        return ""
+
+    clipped = False
+    if len(collapsed) > max_lines:
+        collapsed = collapsed[:max_lines]
+        clipped = True
+
+    text = "\n".join(collapsed)
+    if len(text) > max_chars:
+        text = text[:max_chars].rstrip()
+        clipped = True
+
+    if clipped:
+        text = f"{text}\n... (truncated)"
+    return text
+
+
+def extract_marked_summary(cleaned_text: str) -> str | None:
+    """Return the last non-empty summary between explicit summary markers."""
+    pattern = re.compile(
+        re.escape(SUMMARY_START_MARKER) + r"(.*?)" + re.escape(SUMMARY_END_MARKER),
+        re.DOTALL,
+    )
+    matches = [m.group(1).strip() for m in pattern.finditer(cleaned_text)]
+    non_empty = [m for m in matches if m]
+    if not non_empty:
+        return None
+
+    out_lines: list[str] = []
+    for raw_line in non_empty[-1].splitlines():
+        if IDLE_LINE_RE.match(raw_line.strip()):
+            continue
+        line = simplify_markdown_links(raw_line)
+        line = re.sub(r"^#{1,6}\s+", "", line)
+        out_lines.append(line)
+
+    result = _collapse_and_cap(out_lines, max_lines=40, max_chars=3000)
+    return result or None
+
+
+def _is_progress_line(line: str) -> bool:
+    """Return True for transient wait/polling status lines."""
+    stripped = line.strip()
+    if not stripped:
+        return False
+    return any(pat.search(stripped) for pat in PROGRESS_LINE_PATTERNS)
+
+
+def _strip_fenced_blocks(lines: list[str]) -> list[str]:
+    """Remove fenced code blocks, falling back to non-delimiter lines if empty."""
+    kept: list[str] = []
+    fallback: list[str] = []
+    in_fence, fence_char, fence_len = False, "", 0
+    for line in lines:
+        was_in_fence = in_fence
+        in_fence, fence_char, fence_len, is_delim = _fence_state_step(
+            line, in_fence, fence_char, fence_len
+        )
+        if not is_delim:
+            fallback.append(line)
+        if not was_in_fence and not is_delim:
+            kept.append(line)
+    if any(item.strip() for item in kept):
+        return kept
+    return fallback
+
+
+def _match_heading_keywords(heading: str, keywords: tuple[str, ...]) -> bool:
+    """Match whole words or phrases against a lowercased heading."""
+    lower = heading.lower()
+    return any(re.search(rf"\b{re.escape(kw)}\b", lower) for kw in keywords)
+
+
+def extract_fallback_summary(cleaned_text: str) -> str:
+    """Build a short summary from unmarked agy output."""
+    non_idle = [
+        line for line in cleaned_text.splitlines() if not IDLE_LINE_RE.match(line.strip())
+    ]
+    lines = _strip_fenced_blocks(non_idle)
+
+    intro: list[str] = []
+    sections: list[tuple[str, list[str]]] = []
+    current_heading: str | None = None
+    current_body: list[str] = []
+
+    for line in lines:
+        h_match = HEADING_RE.match(line)
+        if h_match:
+            if current_heading is not None:
+                sections.append((current_heading, current_body))
+            current_heading = h_match.group(2).strip()
+            current_body = []
+        elif current_heading is None:
+            intro.append(line)
+        else:
+            current_body.append(line)
+    if current_heading is not None:
+        sections.append((current_heading, current_body))
+
+    impl_sections = [
+        (h, body) for h, body in sections if _match_heading_keywords(h, IMPL_HEADING_KEYWORDS)
+    ]
+    if impl_sections:
+        kept_sections = impl_sections
+    else:
+        kept_sections = [
+            (h, body)
+            for h, body in sections
+            if not _match_heading_keywords(h, SKIP_HEADING_KEYWORDS)
+        ]
+
+    non_progress_intro = [line for line in intro if not _is_progress_line(line)]
+    has_section_content = any(
+        line.strip() for _, body in kept_sections for line in body
+    )
+    if any(line.strip() for line in non_progress_intro) or has_section_content:
+        final_intro = non_progress_intro
+    else:
+        final_intro = intro
+        if not kept_sections and sections:
+            kept_sections = sections
+
+    out_lines: list[str] = [simplify_markdown_links(line) for line in final_intro]
+    for heading, body in kept_sections:
+        body_clean = [simplify_markdown_links(line) for line in body]
+        if any(line.strip() for line in body_clean):
+            if out_lines and out_lines[-1].strip() != "":
+                out_lines.append("")
+            out_lines.append(f"{simplify_markdown_links(heading)}:")
+            out_lines.extend(body_clean)
+
+    result = _collapse_and_cap(out_lines, max_lines=25, max_chars=2000)
+    return result or "(no summary output)"
+
+
+def summarize_log(raw_log: str) -> str:
+    """Summarize raw agy output into a concise implementation summary."""
+    cleaned = clean_raw_output(raw_log)
+    if not cleaned.strip():
+        return "(no output)"
+    marked = extract_marked_summary(cleaned)
+    if marked is not None:
+        return marked
+    return extract_fallback_summary(cleaned)
+
+
+def _run_git(cwd: pathlib.Path, args: list[str]) -> str | None:
+    """Run git in cwd and return stdout on success, or None on error."""
+    try:
+        proc = subprocess.run(
+            ["git", "-C", str(cwd), *args],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError:
+        return None
+    if proc.returncode != 0:
+        return None
+    return proc.stdout
+
+
+def _format_capped_list(items: list[str], limit: int) -> list[str]:
+    """Indent up to limit items and append an overflow count if needed."""
+    lines = [f"  {item}" for item in items[:limit]]
+    if len(items) > limit:
+        lines.append(f"  ... and {len(items) - limit} more")
+    return lines
+
+
+def _porcelain_excludes(line: str, sub_rel: str | None) -> bool:
+    """Return True when a git status --porcelain line refers to sub_rel."""
+    if not sub_rel or len(line) < 4:
+        return False
+    path_part = line[3:].strip()
+    if " -> " in path_part:
+        path_part = path_part.split(" -> ", 1)[1].strip()
+    return path_part == sub_rel or path_part.startswith(sub_rel + "/")
+
+
+def _collect_repo_changes(
+    label: str,
+    repo_dir: pathlib.Path,
+    head_before: str,
+    exclude_rel: str | None = None,
+) -> list[str]:
+    """Collect commit, changed-file, and uncommitted-file lines for one repo."""
+    if not repo_dir.is_dir():
+        return []
+    head_now = (_run_git(repo_dir, ["rev-parse", "HEAD"]) or "").strip()
+    lines: list[str] = []
+
+    before = head_before.strip()
+    if (
+        before
+        and head_now
+        and before != head_now
+        and _run_git(repo_dir, ["rev-parse", "--verify", f"{before}^{{commit}}"]) is not None
+    ):
+        log_out = _run_git(
+            repo_dir, ["log", "--no-merges", "--format=%h %s", f"{before}..HEAD"]
+        )
+        commits = [line.strip() for line in (log_out or "").splitlines() if line.strip()]
+        if commits:
+            lines.append(f"- {label} commits ({len(commits)}):")
+            lines.extend(_format_capped_list(commits, 10))
+
+        diff_out = _run_git(repo_dir, ["diff", "--name-status", f"{before}..HEAD"])
+        files: list[str] = []
+        for raw in (diff_out or "").splitlines():
+            if not raw.strip():
+                continue
+            parts = raw.split("\t")
+            if exclude_rel and any(
+                p == exclude_rel or p.startswith(exclude_rel + "/") for p in parts[1:]
+            ):
+                continue
+            files.append(" ".join(parts))
+        if files:
+            lines.append(f"- {label} files ({len(files)}):")
+            lines.extend(_format_capped_list(files, 20))
+
+    if exclude_rel is not None or label == "Repo":
+        status_out = _run_git(repo_dir, ["status", "--porcelain"])
+        uncommitted = [
+            line.rstrip()
+            for line in (status_out or "").splitlines()
+            if line.strip() and not _porcelain_excludes(line, exclude_rel)
+        ]
+        if uncommitted:
+            lines.append(f"- Uncommitted files ({len(uncommitted)}):")
+            lines.extend(_format_capped_list(uncommitted, 20))
+
+    return lines
+
+
+def collect_git_changes(
+    repo_dir: pathlib.Path | None,
+    repo_head_before: str,
+    journal_dir: pathlib.Path | None,
+    journal_head_before: str,
+) -> list[str]:
+    """Summarize git commits, changed files, and uncommitted files from this run."""
+    if repo_dir is None and journal_dir is None:
+        return []
+
+    sub_rel: str | None = None
+    if repo_dir is not None and journal_dir is not None:
+        try:
+            rel = journal_dir.resolve().relative_to(repo_dir.resolve()).as_posix()
+            if rel and rel != ".":
+                sub_rel = rel
+        except ValueError:
+            sub_rel = None
+
+    lines: list[str] = []
+    if repo_dir is not None:
+        lines.extend(
+            _collect_repo_changes("Repo", repo_dir, repo_head_before, exclude_rel=sub_rel)
+        )
+    if journal_dir is not None:
+        lines.extend(
+            _collect_repo_changes("Journal", journal_dir, journal_head_before)
+        )
+
+    return lines or ["- None"]
+
+
 def cmd_log(
     journal_file: pathlib.Path,
     log_file: pathlib.Path,
@@ -314,22 +678,29 @@ def cmd_log(
     task_status: str,
     agy_status: str,
     raw_task: str,
+    repo_dir: pathlib.Path | None = None,
+    repo_head_before: str = "",
+    journal_dir: pathlib.Path | None = None,
+    journal_head_before: str = "",
 ) -> int:
-    """Append a fenced execution log block under ## Journal -> ### Execution Logs."""
+    """Append a fenced implementation summary block under ## Journal -> ### Execution Logs."""
     raw_log = log_file.read_text(encoding="utf-8", errors="replace")
-    normalized = raw_log.replace("\r\n", "\n").replace("\r", "\n")
-    cleaned_log = re.sub(r"\x1b\[[0-9;?]*[ -/]*[@-~]", "", normalized).strip("\n")
-    if not cleaned_log.strip():
-        cleaned_log = "(no output)"
+    summary = summarize_log(raw_log)
+    change_lines = collect_git_changes(
+        repo_dir, repo_head_before, journal_dir, journal_head_before
+    )
 
     clean_task_lines = [re.sub(r"^\d+:", "", line) for line in raw_task.splitlines()]
     clean_task = "\n".join(clean_task_lines).strip()
 
-    header = (
+    parts = [
         f"[{run_started} -> {run_finished}] status={task_status} exit={agy_status}\n"
-        f"Task: {clean_task}\n\n"
-    )
-    block_content = header + cleaned_log
+        f"Task: {clean_task}",
+        f"Summary:\n{summary}",
+    ]
+    if change_lines:
+        parts.append("Changes:\n" + "\n".join(change_lines))
+    block_content = "\n\n".join(parts)
 
     runs = [len(m.group(0)) for m in re.finditer(r"`+", block_content)]
     fence = "`" * max(3, (max(runs) + 1) if runs else 3)
@@ -343,7 +714,14 @@ def cmd_log(
     lines = [line if line.endswith("\n") else line + "\n" for line in lines]
 
     j_start = None
+    in_fence, fence_char, fence_len = False, "", 0
     for idx, line in enumerate(lines):
+        was_in_fence = in_fence
+        in_fence, fence_char, fence_len, is_delim = _fence_state_step(
+            line, in_fence, fence_char, fence_len
+        )
+        if was_in_fence or is_delim:
+            continue
         if re.match(r"^## Journal(?:\s|$|\{)", line):
             j_start = idx + 1
             break
@@ -356,20 +734,41 @@ def cmd_log(
         j_end = len(lines)
     else:
         j_end = len(lines)
+        in_fence, fence_char, fence_len = False, "", 0
         for idx in range(j_start, len(lines)):
+            was_in_fence = in_fence
+            in_fence, fence_char, fence_len, is_delim = _fence_state_step(
+                lines[idx], in_fence, fence_char, fence_len
+            )
+            if was_in_fence or is_delim:
+                continue
             if lines[idx].startswith("## "):
                 j_end = idx
                 break
 
     logs_start = None
+    in_fence, fence_char, fence_len = False, "", 0
     for idx in range(j_start, j_end):
+        was_in_fence = in_fence
+        in_fence, fence_char, fence_len, is_delim = _fence_state_step(
+            lines[idx], in_fence, fence_char, fence_len
+        )
+        if was_in_fence or is_delim:
+            continue
         if re.match(r"^### Execution Logs(?:\s|$|\{)", lines[idx]):
             logs_start = idx + 1
             break
 
     if logs_start is not None:
         insert_at = j_end
+        in_fence, fence_char, fence_len = False, "", 0
         for idx in range(logs_start, j_end):
+            was_in_fence = in_fence
+            in_fence, fence_char, fence_len, is_delim = _fence_state_step(
+                lines[idx], in_fence, fence_char, fence_len
+            )
+            if was_in_fence or is_delim:
+                continue
             if lines[idx].startswith("### ") or lines[idx].startswith("## "):
                 insert_at = idx
                 break
@@ -473,7 +872,22 @@ def main(argv: list[str]) -> int:
             argv[7],
             argv[8],
         )
-    if cmd == "log" and len(argv) == 9:
+    if cmd == "log" and len(argv) >= 9:
+        opts = {
+            "--repo-dir": "",
+            "--repo-head-before": "",
+            "--journal-dir": "",
+            "--journal-head-before": "",
+        }
+        extra = argv[9:]
+        idx = 0
+        while idx < len(extra):
+            flag = extra[idx]
+            if flag not in opts or idx + 1 >= len(extra):
+                print(f"Invalid log option: {extra[idx:]}", file=sys.stderr)
+                return 2
+            opts[flag] = extra[idx + 1]
+            idx += 2
         return cmd_log(
             pathlib.Path(argv[2]),
             pathlib.Path(argv[3]),
@@ -482,6 +896,10 @@ def main(argv: list[str]) -> int:
             argv[6],
             argv[7],
             argv[8],
+            repo_dir=pathlib.Path(opts["--repo-dir"]) if opts["--repo-dir"] else None,
+            repo_head_before=opts["--repo-head-before"],
+            journal_dir=pathlib.Path(opts["--journal-dir"]) if opts["--journal-dir"] else None,
+            journal_head_before=opts["--journal-head-before"],
         )
     if cmd == "remind" and len(argv) in (4, 5):
         ts = argv[4] if len(argv) == 5 else ""
