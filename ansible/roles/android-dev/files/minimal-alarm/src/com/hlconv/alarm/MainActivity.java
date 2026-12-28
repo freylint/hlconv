@@ -67,6 +67,7 @@ public final class MainActivity extends Activity {
         disableAllButton = findViewById(R.id.btn_disable_all);
         syncJournalButton = findViewById(R.id.btn_sync_journal);
         Button githubSettingsButton = findViewById(R.id.btn_github_settings);
+        Button flashcardsButton = findViewById(R.id.btn_flashcards);
         stopButton = findViewById(R.id.btn_stop);
 
         ListView listView = findViewById(R.id.list_alarms);
@@ -80,6 +81,7 @@ public final class MainActivity extends Activity {
         disableAllButton.setOnClickListener(v -> onDisableAll());
         syncJournalButton.setOnClickListener(v -> onSyncJournal());
         githubSettingsButton.setOnClickListener(v -> onOpenGitHubSettings());
+        flashcardsButton.setOnClickListener(v -> startActivity(new Intent(this, FlashcardActivity.class)));
         stopButton.setOnClickListener(v -> onStopAlarm());
         remindersStatusView.setOnClickListener(v -> onOpenRemindersDialog());
 
