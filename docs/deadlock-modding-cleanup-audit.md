@@ -18,9 +18,8 @@ No mod or toolchain files were edited here, because this run is an audit.
 
 ## Changes Since Last Audit
 
-Since the last audit (`dbd37a3`), no `deadlock-modding` mod or toolchain files changed on `staging` (`dbd37a3..28fe12e` only updated the journal submodule pointer).
-All baseline counts (18 toolchain files, 2,059 lines; 3 mod folders, 12 files, 481,738 bytes) and open findings from `dbd37a3` remain active (verified by `./install.sh m --tags build --check` still skipping `commend_party_disabler` and `sha256sum build/*/pak01_dir.vpk` still matching).
-This run adds one detail: the 3-part `live_only` guard is repeated in `inject.yml` (lines 122-125 and 412-416).
+Since the last audit (`d7cdbc6`), no `deadlock-modding` mod or toolchain files changed on `staging` (`d7cdbc6..498530d` only updated the journal submodule pointer).
+All baseline counts (18 toolchain files, 2,059 lines; 3 mod folders, 12 files, 3,799 lines, 481,738 bytes) and open findings from `d7cdbc6` remain active (verified by `./install.sh m --tags build --check` still skipping `commend_party_disabler` and `sha256sum build/*/pak01_dir.vpk` still matching).
 
 Previously resolved items on `staging`:
 
