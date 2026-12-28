@@ -70,6 +70,80 @@ public final class JournalSyncManager {
         }
     }
 
+    /** Result of loading journal.qmd for editing. */
+    public static final class EditorLoadOutcome {
+        public final boolean success;
+        public final String targetKey;
+        public final String content;
+        public final String sha;
+        public final String errorMessage;
+
+        public EditorLoadOutcome(
+                boolean success,
+                String targetKey,
+                String content,
+                String sha,
+                String errorMessage) {
+            this.success = success;
+            this.targetKey = targetKey == null ? "" : targetKey;
+            this.content = content == null ? "" : content;
+            this.sha = sha == null ? "" : sha;
+            this.errorMessage = errorMessage == null ? "" : errorMessage;
+        }
+    }
+
+    /** Result of saving journal.qmd back to GitHub. */
+    public static final class EditorSaveOutcome {
+        public final boolean success;
+        public final String newSha;
+        public final String commitSha;
+        public final String savedContent;
+        public final String errorMessage;
+
+        public EditorSaveOutcome(
+                boolean success,
+                String newSha,
+                String commitSha,
+                String savedContent,
+                String errorMessage) {
+            this.success = success;
+            this.newSha = newSha == null ? "" : newSha;
+            this.commitSha = commitSha == null ? "" : commitSha;
+            this.savedContent = savedContent == null ? "" : savedContent;
+            this.errorMessage = errorMessage == null ? "" : errorMessage;
+        }
+    }
+
+    /** Fetch journal.qmd with its SHA from GitHub for the editor. */
+    public static EditorLoadOutcome loadJournalDocument(Context context) {
+        Context appContext = context.getApplicationContext();
+        JournalSyncConfig config = JournalSyncStore.loadConfig(appContext);
+        try {
+            GitHubJournalClient.FileDocument doc = GitHubJournalClient.fetchJournalDocument(config);
+            return new EditorLoadOutcome(true, config.targetKey(), doc.content, doc.sha, "");
+        } catch (GitHubJournalClient.JournalFetchException e) {
+            String message = e.getMessage() == null ? "Could not load journal" : e.getMessage();
+            return new EditorLoadOutcome(false, config.targetKey(), "", "", message);
+        }
+    }
+
+    /** Save edited journal.qmd text back to GitHub. */
+    public static EditorSaveOutcome saveJournalDocument(
+            Context context,
+            String content,
+            String sha) {
+        Context appContext = context.getApplicationContext();
+        JournalSyncConfig config = JournalSyncStore.loadConfig(appContext);
+        try {
+            GitHubJournalClient.SaveResult res =
+                    GitHubJournalClient.updateJournal(config, content, sha, null);
+            return new EditorSaveOutcome(true, res.sha, res.commitSha, res.content, "");
+        } catch (GitHubJournalClient.JournalFetchException e) {
+            String message = e.getMessage() == null ? "Could not save journal" : e.getMessage();
+            return new EditorSaveOutcome(false, "", "", "", message);
+        }
+    }
+
     /** Fetch the journal alarms and reminders from GitHub and apply them on this device. */
     public static SyncOutcome syncNow(Context context) {
         Context appContext = context.getApplicationContext();

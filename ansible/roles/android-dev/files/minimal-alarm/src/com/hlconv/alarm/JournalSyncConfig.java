@@ -69,9 +69,19 @@ public final class JournalSyncConfig {
         return !token.isEmpty();
     }
 
+    /** Key that identifies the target file without the token. */
+    public String targetKey() {
+        return apiBaseUrl + "|" + owner + "|" + repo + "|" + branch + "|" + filePath;
+    }
+
     /** Build the GitHub Contents API URL for the configured journal file and branch. */
     public String buildContentsUrl() {
         return buildContentsUrlForPath(filePath);
+    }
+
+    /** Build the GitHub Contents API URL for writing the configured journal file. */
+    public String buildContentsWriteUrl() {
+        return buildContentsWriteUrlForPath(filePath);
     }
 
     /** Build the GitHub Contents API URL for the configured reminders file and branch. */
@@ -79,8 +89,13 @@ public final class JournalSyncConfig {
         return buildContentsUrlForPath(remindersPath);
     }
 
-    /** Build the GitHub Contents API URL for any file path in this repo and branch. */
+    /** Build the GitHub Contents API URL for reading any file path in this repo and branch. */
     public String buildContentsUrlForPath(String targetPath) {
+        return buildContentsWriteUrlForPath(targetPath) + "?ref=" + encodeSegment(branch);
+    }
+
+    /** Build the GitHub Contents API URL for writing any file path without a ref query. */
+    public String buildContentsWriteUrlForPath(String targetPath) {
         String normalizedPath = trimLeadingSlashes(orDefault(targetPath, DEFAULT_PATH), DEFAULT_PATH);
         StringBuilder url = new StringBuilder();
         url.append(apiBaseUrl)
@@ -96,7 +111,6 @@ public final class JournalSyncConfig {
                 url.append('/').append(encodeSegment(part));
             }
         }
-        url.append("?ref=").append(encodeSegment(branch));
         return url.toString();
     }
 

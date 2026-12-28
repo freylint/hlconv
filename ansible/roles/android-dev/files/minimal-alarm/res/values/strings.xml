@@ -28,7 +28,7 @@
     <string name="github_branch_label">Branch</string>
     <string name="github_path_label">File path</string>
     <string name="github_reminders_path_label">Reminders file path</string>
-    <string name="github_token_label">GitHub token (needed for private repos)</string>
+    <string name="github_token_label">GitHub token (needed for private repos and saving)</string>
     <string name="github_token_hint">Paste personal access token</string>
     <string name="github_format_help">Alarms in journal.qmd:\n- 07:00 Wake up\n- [x] 08:30 Turned off\nReminders in reminders.md:\n- [ ] 2026-12-27T18:00:00Z | Buy milk</string>
     <string name="btn_save">Save</string>
@@ -78,4 +78,12 @@
     <string name="all_factors_dialog_title">All 12 Factors</string>
     <string name="reset_dialog_title">Reset Progress?</string>
     <string name="reset_dialog_message">Clear known cards and review counts?</string>
+    <string name="journal_editor_title_default">journal.qmd</string>
+    <string name="btn_journal_load">Load</string>
+    <string name="btn_journal_save">Save</string>
+    <string name="journal_editor_status_idle">Tap Load to open journal.qmd from GitHub</string>
+    <string name="journal_editor_hint">journal.qmd content will appear here after Load</string>
+    <string name="journal_reload_title">Discard unsaved changes?</string>
+    <string name="journal_reload_message">Reloading from GitHub will overwrite your unsaved edits.</string>
+    <string name="btn_reload">Reload</string>
 </resources>
