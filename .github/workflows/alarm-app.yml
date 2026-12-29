@@ -33,7 +33,7 @@ on:
         description: App version (without leading v)
         type: string
         required: false
-        default: "0.3.0"
+        default: "0.3.1"
       version_code:
         description: Integer versionCode (auto-computed when empty)
         type: string
@@ -114,7 +114,7 @@ jobs:
               prerelease="false"
             fi
           elif [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
-            raw_ver="${INPUT_VERSION:-0.3.0}"
+            raw_ver="${INPUT_VERSION:-0.3.1}"
             version="${raw_ver#v}"
             tag_name="minimal-alarm-v${version}"
             should_release="${INPUT_PUBLISH_RELEASE:-true}"
@@ -125,7 +125,7 @@ jobs:
               version_code="$(compute_version_code "$version" "$RUN_NUMBER")"
             fi
           else
-            version="0.3.0-dev.${RUN_NUMBER}"
+            version="0.3.1-dev.${RUN_NUMBER}"
             version_code="$RUN_NUMBER"
             tag_name=""
             should_release="false"
