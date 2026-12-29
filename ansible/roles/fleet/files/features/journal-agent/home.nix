@@ -1,4 +1,4 @@
-# Systemd user service and 30m timer that syncs the journal and runs agy on the top due [AI:O]/[AI:R] task.
+# Systemd user service and 30m timer that syncs the journal and runs agy on the top due AI task.
 # Runs per-user (with linger in ../../hosts/nixos.nix) so it can use user git keys and the local checkout.
 {
   config,
@@ -64,12 +64,12 @@
               exit 1
             fi
 
-            # Resume the top [AI:O] or [AI:R] task in ## In-Progress, or move the
-            # top due [AI:O] or [AI:R] task from ## TODO into ## In-Progress.
+            # Resume the top open or repeating AI task in ## In-Progress, or move the
+            # top due AI task from ## TODO into ## In-Progress.
             task_info="$(python3 "${journalTasksScript}" pick "$journal_file" "$state_file")"
 
             if [[ -z "$task_info" ]]; then
-              echo "No due [AI:O] or [AI:R] tasks in ## In-Progress or ## TODO."
+              echo "No due AI tasks in ## In-Progress or ## TODO."
               exit 0
             fi
 
@@ -89,16 +89,16 @@
             if [[ "$task_kind" == "R" ]]; then
               prompt="Read AGENTS.md and ansible/roles/docs/files/journal/AGENTS.md first and follow their rules.
 
-      Work ONLY on the active $task_marker repeating task (now under ## In-Progress in ansible/roles/docs/files/journal/journal.qmd):
+      Work ONLY on the active repeating task ($task_marker) now under ## In-Progress in ansible/roles/docs/files/journal/journal.qmd:
       $top_task
 
       Work on this task until this run is done and checked with real command output.
       Only when you are as confident as you can be that this run is complete and verified:
-      1. Keep that item's marker as $task_marker (do NOT change it to [AI:X] or drop its repeat period).
+      1. Keep the item's format as AI - <task> $task_marker (do NOT change it to AI X or drop its repeat period).
       2. Move that item (and any indented continuation lines) from ## In-Progress to the bottom of ## TODO in ansible/roles/docs/files/journal/journal.qmd (NOT under ## Completed), so it runs again later. Do not delete it, and leave dated entries and other TODO items alone.
       3. Commit the finished work with a clear message.
 
-      If you are blocked, unsure, or cannot verify the result, leave the item as $task_marker under ## In-Progress and explain what blocked it.
+      If you are blocked, unsure, or cannot verify the result, leave the item as AI - <task> $task_marker under ## In-Progress and explain what blocked it.
 
       End your final response with a short plain-text summary of what you did for implementation between these exact lines:
       <<<IMPLEMENTATION_SUMMARY>>>
@@ -110,16 +110,16 @@
             else
               prompt="Read AGENTS.md and ansible/roles/docs/files/journal/AGENTS.md first and follow their rules.
 
-      Work ONLY on the active [AI:O] task (now under ## In-Progress in ansible/roles/docs/files/journal/journal.qmd):
+      Work ONLY on the active open AI - task (now under ## In-Progress in ansible/roles/docs/files/journal/journal.qmd):
       $top_task
 
       Work on this task until it is done and checked with real command output.
       Only when you are as confident as you can be that the task is complete and verified:
-      1. Change that item's [AI:O] to [AI:X].
+      1. Add AI X at the end of that item's first line (AI - <task> AI X).
       2. Move that item (and any indented continuation lines) from ## In-Progress to under ## Completed in ansible/roles/docs/files/journal/journal.qmd. Do not delete it, and leave dated entries and other TODO items alone.
       3. Commit the finished work with a clear message.
 
-      If you are blocked, unsure, or cannot verify the result, leave the item as [AI:O] under ## In-Progress and explain what blocked it.
+      If you are blocked, unsure, or cannot verify the result, leave the item as AI - <task> under ## In-Progress and explain what blocked it.
 
       End your final response with a short plain-text summary of what you did for implementation between these exact lines:
       <<<IMPLEMENTATION_SUMMARY>>>
@@ -278,7 +278,7 @@ in {
 
   systemd.user.services.journal-agent = {
     Unit = {
-      Description = "Sync journal and run agy on the top due [AI:O] or [AI:R] task";
+      Description = "Sync journal and run agy on the top due AI task";
       # Keep an active run alive during home-manager switches.
       X-RestartIfChanged = false;
     };

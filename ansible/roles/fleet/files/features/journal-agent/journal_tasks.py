@@ -19,8 +19,12 @@ UNIT_SECONDS = {
     "w": 604800,
 }
 
-# Match `- [AI:O]`, `- [AI:R]`, and `- [AI:R <period>]`.
-TASK_LINE_RE = re.compile(r"^- (\[AI:(?:(O)|(R)(?:\s+([^\]]+?))?)\s*\])")
+# Match `AI - <task>` with optional trailing `AI R [period]`, `AI X`, or `AI D`.
+TASK_PREFIX_RE = re.compile(r"^AI - (.+?)\s*$")
+TRAILING_DONE_OR_DISABLED_RE = re.compile(r"^(.+?)\s+AI\s+([XD])$")
+TRAILING_REPEAT_RE = re.compile(
+    r"^(.+?)\s+AI\s+R(?:\s+((?:\d+[smhdwSMHDW](?:\s+\d+[smhdwSMHDW])*|\S+)))?$"
+)
 PERIOD_TOKEN_RE = re.compile(r"(\d+)([smhdw])", re.IGNORECASE)
 
 SUMMARY_START_MARKER = "<<<IMPLEMENTATION_SUMMARY>>>"
@@ -116,11 +120,27 @@ def format_duration(seconds: int) -> str:
     return "".join(parts)
 
 
+def strip_task_markers(line: str) -> str:
+    """Strip leading `AI - ` and trailing `AI R [period]`, `AI X`, or `AI D`."""
+    stripped = line.strip()
+    match = TASK_PREFIX_RE.match(stripped)
+    if not match:
+        return stripped
+    body = match.group(1).strip()
+    done_match = TRAILING_DONE_OR_DISABLED_RE.match(body)
+    if done_match:
+        return done_match.group(1).strip()
+    repeat_match = TRAILING_REPEAT_RE.match(body)
+    if repeat_match:
+        return repeat_match.group(1).strip()
+    return body
+
+
 def task_key(task_lines: list[str]) -> str:
-    """Build a stable key from task text without its [AI:...] marker."""
+    """Build a stable key from task text without its AI markers."""
     if not task_lines:
         return ""
-    first = re.sub(r"^- \[AI:[^\]]*\]\s*", "", task_lines[0].strip())
+    first = strip_task_markers(task_lines[0])
     rest = [line.strip() for line in task_lines[1:] if line.strip()]
     joined = " ".join([first, *rest]).strip()
     return re.sub(r"\s+", " ", joined)
@@ -218,17 +238,28 @@ def collect_task_block(all_lines: list[str], idx: int, end: int) -> list[str]:
 
 def parse_task_header(line: str) -> tuple[str, str, str, int | None] | None:
     """Parse a task line header into (kind, marker, period_raw, period_seconds)."""
-    match = TASK_LINE_RE.match(line)
+    match = TASK_PREFIX_RE.match(line.rstrip("\r\n"))
     if not match:
         return None
-    marker = match.group(1)
-    if match.group(2) is not None:
-        return "O", marker, "", None
-    period_raw = (match.group(4) or "").strip()
-    if not period_raw:
-        return "R", marker, "", None
-    period_seconds = parse_period(period_raw)
-    return "R", marker, period_raw, period_seconds
+    body = match.group(1).strip()
+    if TRAILING_DONE_OR_DISABLED_RE.match(body):
+        return None
+    repeat_match = TRAILING_REPEAT_RE.match(body)
+    if repeat_match:
+        period_raw = (repeat_match.group(2) or "").strip()
+        if not period_raw:
+            return "R", "AI R", "", None
+        period_seconds = parse_period(period_raw)
+        return "R", f"AI R {period_raw}", period_raw, period_seconds
+    return "O", "AI -", "", None
+
+
+def is_actionable_task_line(line: str) -> bool:
+    """Return True when line is an open or repeating AI task."""
+    try:
+        return parse_task_header(line) is not None
+    except ValueError:
+        return False
 
 
 def cmd_pick(journal_file: pathlib.Path, state_file: pathlib.Path) -> int:
@@ -358,10 +389,10 @@ def cmd_record(
         idx = inprog_start
         while idx < inprog_end:
             block = collect_task_block(lines, idx, inprog_end)
-            if TASK_LINE_RE.match(lines[idx]) and task_key(block) == target_key:
+            if is_actionable_task_line(lines[idx]) and task_key(block) == target_key:
                 # Task is still in In-Progress, so it was not finished.
                 return 0
-            idx += len(block) if TASK_LINE_RE.match(lines[idx]) else 1
+            idx += len(block) if is_actionable_task_line(lines[idx]) else 1
 
     started = float(run_started_epoch)
     state = load_state(state_file)

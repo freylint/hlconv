@@ -44,11 +44,11 @@ where it could drift.
 What that file cannot know is that it is a SUBMODULE from where you are
 standing. So from this repo's root, `--recurse-submodules` is not optional:
 
-    git grep --recurse-submodules -n '^- \[AI:[ORX][] ]'
+    git grep --recurse-submodules -n '^AI - '
 
 A plain `git grep` finds NOTHING inside it. Measured, 0 hits against 2. The
-`^- ` is there so the pattern matches real list items and not the examples
-inside the rules themselves.
+`^AI - ` is there so the pattern matches real task lines at column 0 and not
+the indented examples inside the rules themselves.
 
 If the submodule is not checked out, you will find neither the rules nor the
 tasks, which is the right answer: there is nothing there to do. `git submodule

@@ -161,7 +161,7 @@ public final class JournalEditorTest {
         final String[] seenAuth = new String[1];
         final String[] seenApiVersion = new String[1];
 
-        String text = "---\ntitle: \"Journal\"\n---\n\n- [AI:O] Test\n";
+        String text = "---\ntitle: \"Journal\"\n---\n\nAI - Test\n";
         String b64 = Base64.getEncoder().encodeToString(text.getBytes(StandardCharsets.UTF_8));
         String json = "{\"name\":\"journal.qmd\",\"sha\":\"sha-doc-1\",\"encoding\":\"base64\",\"content\":\""
                 + b64.substring(0, 10) + "\\n" + b64.substring(10) + "\\n\"}";

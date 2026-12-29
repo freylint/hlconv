@@ -148,7 +148,7 @@ public final class JournalAlarmParserTest {
         String md = ""
                 + "## TODO\n"
                 + "- [alarm] 14:30 Dentist\n"
-                + "- [AI:O] 15:00 Not tagged\n"
+                + "AI - 15:00 Not tagged\n"
                 + "## Completed\n"
                 + "- [alarm] 16:00 Done already\n"
                 + "### Execution Logs\n"
@@ -184,11 +184,11 @@ public final class JournalAlarmParserTest {
                 + "title: \"Journal\"\n"
                 + "---\n"
                 + "## TODO {#sec-todo}\n"
-                + "- [AI:R] Remind me to schedule my appointments\n"
+                + "AI - Remind me to schedule my appointments AI R\n"
                 + "## In-Progress {#sec-inprogress}\n"
-                + "- [AI:O] Pull alarms from this journal through the GitHub API in the alarms app.\n"
+                + "AI - Pull alarms from this journal through the GitHub API in the alarms app.\n"
                 + "## Completed {#sec-complete}\n"
-                + "- [AI:X] Add multi alarm support to the alarm app\n";
+                + "AI - Add multi alarm support to the alarm app AI X\n";
 
         List<JournalAlarmParser.ParsedAlarm> alarms = JournalAlarmParser.parse(md);
         assertEquals(0, alarms.size(), "testEmptyJournal_count");

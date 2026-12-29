@@ -92,44 +92,47 @@ class PickRecordLogTests(unittest.TestCase):
         return rc, stdout_buf.getvalue(), stderr_buf.getvalue()
 
     def test_plain_o_and_r_unchanged(self) -> None:
-        self.journal.write_text(make_journal(["- [AI:O] One-shot task", "- [AI:R] Repeat task"]), encoding="utf-8")
+        self.journal.write_text(
+            make_journal(["AI - One-shot task", "AI - Repeat task AI R"]),
+            encoding="utf-8",
+        )
         rc, out, err = self.run_cmd(["pick", str(self.journal), str(self.state)], now=1000)
         self.assertEqual(rc, 0)
         self.assertEqual(err, "")
         lines = out.splitlines()
-        self.assertEqual(lines[:4], ["MOVED", "O", "[AI:O]", ""])
-        self.assertTrue(lines[4].endswith("- [AI:O] One-shot task"))
+        self.assertEqual(lines[:4], ["MOVED", "O", "AI -", ""])
+        self.assertTrue(lines[4].endswith("AI - One-shot task"))
 
     def test_repeat_with_period_runs_when_never_recorded(self) -> None:
-        self.journal.write_text(make_journal(["- [AI:R 1d] Daily check"]), encoding="utf-8")
+        self.journal.write_text(make_journal(["AI - Daily check AI R 1d"]), encoding="utf-8")
         rc, out, err = self.run_cmd(["pick", str(self.journal), str(self.state)], now=1000)
         self.assertEqual(rc, 0)
         self.assertEqual(err, "")
         lines = out.splitlines()
-        self.assertEqual(lines[:4], ["MOVED", "R", "[AI:R 1d]", "1d"])
-        self.assertTrue(lines[4].endswith("- [AI:R 1d] Daily check"))
+        self.assertEqual(lines[:4], ["MOVED", "R", "AI R 1d", "1d"])
+        self.assertTrue(lines[4].endswith("AI - Daily check AI R 1d"))
 
     def test_skips_not_due_repeat_and_picks_next_task(self) -> None:
         self.journal.write_text(
-            make_journal(["- [AI:R 1d] Daily check", "- [AI:O] Next task"]),
+            make_journal(["AI - Daily check AI R 1d", "AI - Next task"]),
             encoding="utf-8",
         )
-        key = journal_tasks.task_key(["- [AI:R 1d] Daily check"])
+        key = journal_tasks.task_key(["AI - Daily check AI R 1d"])
         journal_tasks.save_state(self.state, {"version": 1, "tasks": {key: {"last_run_epoch": 1000}}})
 
         rc, out, err = self.run_cmd(["pick", str(self.journal), str(self.state)], now=1000 + 3600)
         self.assertEqual(rc, 0)
         self.assertIn("Skipping repeat task (next due in 23h):", err)
         lines = out.splitlines()
-        self.assertEqual(lines[:4], ["MOVED", "O", "[AI:O]", ""])
-        self.assertTrue(lines[4].endswith("- [AI:O] Next task"))
+        self.assertEqual(lines[:4], ["MOVED", "O", "AI -", ""])
+        self.assertTrue(lines[4].endswith("AI - Next task"))
         content = self.journal.read_text(encoding="utf-8")
-        self.assertIn("- [AI:R 1d] Daily check", content.split("## In-Progress")[0])
+        self.assertIn("AI - Daily check AI R 1d", content.split("## In-Progress")[0])
 
     def test_only_not_due_repeat_leaves_journal_untouched(self) -> None:
-        original = make_journal(["- [AI:R 1d] Daily check"])
+        original = make_journal(["AI - Daily check AI R 1d"])
         self.journal.write_text(original, encoding="utf-8")
-        key = journal_tasks.task_key(["- [AI:R 1d] Daily check"])
+        key = journal_tasks.task_key(["AI - Daily check AI R 1d"])
         journal_tasks.save_state(self.state, {"version": 1, "tasks": {key: {"last_run_epoch": 1000}}})
 
         rc, out, err = self.run_cmd(["pick", str(self.journal), str(self.state)], now=1000 + 86399)
@@ -139,53 +142,121 @@ class PickRecordLogTests(unittest.TestCase):
         self.assertEqual(self.journal.read_text(encoding="utf-8"), original)
 
     def test_due_at_exact_period_boundary(self) -> None:
-        self.journal.write_text(make_journal(["- [AI:R 1d] Daily check"]), encoding="utf-8")
-        key = journal_tasks.task_key(["- [AI:R 1d] Daily check"])
+        self.journal.write_text(make_journal(["AI - Daily check AI R 1d"]), encoding="utf-8")
+        key = journal_tasks.task_key(["AI - Daily check AI R 1d"])
         journal_tasks.save_state(self.state, {"version": 1, "tasks": {key: {"last_run_epoch": 1000}}})
 
         rc, out, err = self.run_cmd(["pick", str(self.journal), str(self.state)], now=1000 + 86400)
         self.assertEqual(rc, 0)
         self.assertEqual(err, "")
-        self.assertEqual(out.splitlines()[:4], ["MOVED", "R", "[AI:R 1d]", "1d"])
+        self.assertEqual(out.splitlines()[:4], ["MOVED", "R", "AI R 1d", "1d"])
 
     def test_in_progress_repeat_always_resumed(self) -> None:
         self.journal.write_text(
-            make_journal(["- [AI:O] Later"], ["- [AI:R 1d] Daily check"]),
+            make_journal(["AI - Later"], ["AI - Daily check AI R 1d"]),
             encoding="utf-8",
         )
-        key = journal_tasks.task_key(["- [AI:R 1d] Daily check"])
+        key = journal_tasks.task_key(["AI - Daily check AI R 1d"])
         journal_tasks.save_state(self.state, {"version": 1, "tasks": {key: {"last_run_epoch": 1000}}})
 
         rc, out, err = self.run_cmd(["pick", str(self.journal), str(self.state)], now=1005)
         self.assertEqual(rc, 0)
         self.assertEqual(err, "")
-        self.assertEqual(out.splitlines()[:4], ["RESUMED", "R", "[AI:R 1d]", "1d"])
+        self.assertEqual(out.splitlines()[:4], ["RESUMED", "R", "AI R 1d", "1d"])
 
     def test_invalid_period_warns_and_does_not_block_below(self) -> None:
         self.journal.write_text(
-            make_journal(["- [AI:R bogus] Bad period", "- [AI:O] Good task"]),
+            make_journal(["AI - Bad period AI R bogus", "AI - Good task"]),
             encoding="utf-8",
         )
         rc, out, err = self.run_cmd(["pick", str(self.journal), str(self.state)], now=1000)
         self.assertEqual(rc, 0)
         self.assertIn("Warning: skipping task on line", err)
-        self.assertEqual(out.splitlines()[:4], ["MOVED", "O", "[AI:O]", ""])
+        self.assertEqual(out.splitlines()[:4], ["MOVED", "O", "AI -", ""])
+
+    def test_skips_done_disabled_and_old_bracket_tasks(self) -> None:
+        self.journal.write_text(
+            make_journal(
+                [
+                    "AI - Done item AI X",
+                    "AI - Paused item AI D",
+                    "- [AI:O] Legacy open",
+                    "- [AI:R] Legacy repeat",
+                    "- [AI:R 1d] Legacy daily",
+                    "AI - Active item",
+                ]
+            ),
+            encoding="utf-8",
+        )
+        rc, out, err = self.run_cmd(["pick", str(self.journal), str(self.state)], now=1000)
+        self.assertEqual(rc, 0)
+        self.assertEqual(err, "")
+        lines = out.splitlines()
+        self.assertEqual(lines[:4], ["MOVED", "O", "AI -", ""])
+        self.assertTrue(lines[4].endswith("AI - Active item"))
+
+    def test_compound_periods_with_and_without_spaces(self) -> None:
+        for marker in ("1d12h", "1d 12h"):
+            with self.subTest(marker=marker):
+                self.journal.write_text(
+                    make_journal([f"AI - Check logs AI R {marker}"]),
+                    encoding="utf-8",
+                )
+                rc, out, err = self.run_cmd(
+                    ["pick", str(self.journal), str(self.state)], now=1000
+                )
+                self.assertEqual(rc, 0)
+                self.assertEqual(err, "")
+                self.assertEqual(
+                    out.splitlines()[:4], ["MOVED", "R", f"AI R {marker}", marker]
+                )
+                self.assertEqual(
+                    journal_tasks.task_key([f"AI - Check logs AI R {marker}"]),
+                    "Check logs",
+                )
+
+    def test_task_text_with_inline_ai_tokens(self) -> None:
+        self.journal.write_text(
+            make_journal(["AI - Move AI X tasks under Today. AI R"]),
+            encoding="utf-8",
+        )
+        rc, out, err = self.run_cmd(["pick", str(self.journal), str(self.state)], now=1000)
+        self.assertEqual(rc, 0)
+        self.assertEqual(err, "")
+        self.assertEqual(out.splitlines()[:4], ["MOVED", "R", "AI R", ""])
+        self.assertEqual(
+            journal_tasks.task_key(["AI - Move AI X tasks under Today. AI R"]),
+            "Move AI X tasks under Today.",
+        )
+
+        self.journal.write_text(
+            make_journal(["AI - Move AI X tasks under Today."]),
+            encoding="utf-8",
+        )
+        rc2, out2, err2 = self.run_cmd(["pick", str(self.journal), str(self.state)], now=1000)
+        self.assertEqual(rc2, 0)
+        self.assertEqual(err2, "")
+        self.assertEqual(out2.splitlines()[:4], ["MOVED", "O", "AI -", ""])
+        self.assertEqual(
+            journal_tasks.task_key(["AI - Move AI X tasks under Today."]),
+            "Move AI X tasks under Today.",
+        )
 
     def test_multiline_task_and_period_added_later(self) -> None:
         self.journal.write_text(
-            make_journal(["- [AI:R] Multi-line task\n  with details"]),
+            make_journal(["AI - Multi-line task AI R\n  with details"]),
             encoding="utf-8",
         )
         rc, out, _ = self.run_cmd(["pick", str(self.journal), str(self.state)], now=5000)
         self.assertEqual(rc, 0)
         lines = out.splitlines()
-        self.assertEqual(lines[:4], ["MOVED", "R", "[AI:R]", ""])
+        self.assertEqual(lines[:4], ["MOVED", "R", "AI R", ""])
         raw_task = "\n".join(lines[4:])
         self.assertIn("  with details", raw_task)
 
         # Simulate agent moving task back to TODO.
         self.journal.write_text(
-            make_journal(["- [AI:R 1d] Multi-line task\n  with details"]),
+            make_journal(["AI - Multi-line task AI R 1d\n  with details"]),
             encoding="utf-8",
         )
         rc, _, _ = self.run_cmd(
@@ -200,23 +271,23 @@ class PickRecordLogTests(unittest.TestCase):
         self.assertIn("Skipping repeat task (next due in 23h):", err2)
 
     def test_record_guards(self) -> None:
-        raw_task = "10:- [AI:R 1d] Check things"
+        raw_task = "10:AI - Check things AI R 1d"
         # Non-zero exit does not record.
-        self.journal.write_text(make_journal(["- [AI:R 1d] Check things"]), encoding="utf-8")
+        self.journal.write_text(make_journal(["AI - Check things AI R 1d"]), encoding="utf-8")
         self.run_cmd(["record", str(self.journal), str(self.state), "2000", "1", "R", "1d", raw_task])
         self.assertFalse(self.state.exists())
 
         # Kind O does not record.
-        self.run_cmd(["record", str(self.journal), str(self.state), "2000", "0", "O", "", "10:- [AI:O] One"])
+        self.run_cmd(["record", str(self.journal), str(self.state), "2000", "0", "O", "", "10:AI - One"])
         self.assertFalse(self.state.exists())
 
         # Still in In-Progress does not record.
-        self.journal.write_text(make_journal([], ["- [AI:R 1d] Check things"]), encoding="utf-8")
+        self.journal.write_text(make_journal([], ["AI - Check things AI R 1d"]), encoding="utf-8")
         self.run_cmd(["record", str(self.journal), str(self.state), "2000", "0", "R", "1d", raw_task])
         self.assertFalse(self.state.exists())
 
         # Moved out of In-Progress with exit 0 records.
-        self.journal.write_text(make_journal(["- [AI:R 1d] Check things"]), encoding="utf-8")
+        self.journal.write_text(make_journal(["AI - Check things AI R 1d"]), encoding="utf-8")
         self.run_cmd(["record", str(self.journal), str(self.state), "2000", "0", "R", "1d", raw_task])
         data = json.loads(self.state.read_text(encoding="utf-8"))
         self.assertEqual(data["tasks"]["Check things"]["last_run_epoch"], 2000)
@@ -235,13 +306,13 @@ class PickRecordLogTests(unittest.TestCase):
                 "2026-12-27 12:01:00 EST",
                 "MOVED",
                 "0",
-                "10:- [AI:R 1d] Check things",
+                "10:AI - Check things AI R 1d",
             ]
         )
         self.assertEqual(rc, 0)
         content = self.journal.read_text(encoding="utf-8")
         self.assertIn("### Execution Logs", content)
-        self.assertIn("Task: - [AI:R 1d] Check things", content)
+        self.assertIn("Task: AI - Check things AI R 1d", content)
         self.assertIn("Summary:\nDone.", content)
 
     def test_log_extracts_marked_summary_and_cleans_noise(self) -> None:
@@ -269,7 +340,7 @@ class PickRecordLogTests(unittest.TestCase):
                 "2026-12-28 10:01:00 EST",
                 "MOVED",
                 "0",
-                "10:- [AI:O] Improve logs",
+                "10:AI - Improve logs",
             ]
         )
         self.assertEqual(rc, 0)
@@ -310,7 +381,7 @@ class PickRecordLogTests(unittest.TestCase):
                 "2026-12-28 10:01:00 EST",
                 "MOVED",
                 "0",
-                "10:- [AI:O] Improve logs",
+                "10:AI - Improve logs",
             ]
         )
         self.assertEqual(rc, 0)
@@ -399,7 +470,7 @@ class PickRecordLogTests(unittest.TestCase):
                 "2026-12-28 10:01:00 EST",
                 "MOVED",
                 "0",
-                "10:- [AI:O] Update app",
+                "10:AI - Update app",
                 "--repo-dir",
                 str(repo_dir),
                 "--repo-head-before",
@@ -443,7 +514,7 @@ class PickRecordLogTests(unittest.TestCase):
                 "2026-12-28 10:06:00 EST",
                 "MOVED",
                 "0",
-                "10:- [AI:O] Next task",
+                "10:AI - Next task",
             ]
         )
         self.assertEqual(rc, 0)
@@ -458,7 +529,7 @@ class PickRecordLogTests(unittest.TestCase):
             "```markdown\n",
             "## In-Progress\n",
             "```\n",
-            "- [AI:O] Real todo\n",
+            "AI - Real todo\n",
             "## In-Progress\n",
         ]
         start, end = journal_tasks.find_section_bounds(lines, "## TODO")
@@ -477,7 +548,7 @@ class PickRecordLogTests(unittest.TestCase):
                 "2026-12-28 10:01:00 EST",
                 "MOVED",
                 "0",
-                "10:- [AI:O] Task",
+                "10:AI - Task",
                 "--unknown-flag",
                 "val",
             ]
