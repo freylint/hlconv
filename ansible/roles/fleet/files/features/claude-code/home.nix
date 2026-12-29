@@ -22,22 +22,26 @@ in {
       effortLevel = "medium";
       includeCoAuthoredBy = false;
 
-      permissions.defaultMode = "auto";
-      permissions.allow = [
-        "Bash(git status)"
-        "Bash(git diff:*)"
-        "Bash(git log:*)"
-        "Bash(nix flake check)"
-        "Bash(nixos-rebuild build:*)"
-        "Bash(openclaw gateway:*)"
-        "Bash(openclaw doctor:*)"
-        "Bash(openclaw status)"
-      ];
+      permissions = {
+        defaultMode = "auto";
+        allow = [
+          "Bash(git status)"
+          "Bash(git diff:*)"
+          "Bash(git log:*)"
+          "Bash(nix flake check)"
+          "Bash(nixos-rebuild build:*)"
+          "Bash(openclaw gateway:*)"
+          "Bash(openclaw doctor:*)"
+          "Bash(openclaw status)"
+        ];
+      };
     };
 
     # Link pinned skills into ~/.claude/skills/ instead of runtime plugin installs.
-    skills.humanizer = "${humanizer}/SKILL.md";
-    skills.text_simplification_grade_6 = autoskillGrade6;
+    skills = {
+      humanizer = "${humanizer}/SKILL.md";
+      text_simplification_grade_6 = autoskillGrade6;
+    };
 
     # Global session instructions written to ~/.claude/CLAUDE.md.
     context = ''

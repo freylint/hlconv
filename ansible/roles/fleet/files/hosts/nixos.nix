@@ -5,11 +5,13 @@
   lib,
   ...
 }: let
+  stateVersion = "26.05";
+
   # Hold a sleep and idle block lock whenever no real display is connected.
   # Writeback connectors are ignored because they are virtual DRM outputs.
   stayAwakeWithoutDisplay = pkgs.writeShellApplication {
     name = "stay-awake-without-display";
-    runtimeInputs = with pkgs; [coreutils procps systemd];
+    runtimeInputs = [pkgs.coreutils pkgs.procps pkgs.systemd];
     text = ''
       drm_dir="''${STAY_AWAKE_DRM_DIR:-/sys/class/drm}"
       inhibit_pid=""
@@ -106,7 +108,7 @@ in {
   networking.hostName = "nixos";
 
   # NixOS install release; keep pinned to 26.05 even on unstable.
-  system.stateVersion = "26.05";
+  system.stateVersion = stateVersion;
 
   time.timeZone = "America/New_York";
 
@@ -174,11 +176,11 @@ in {
         ../features/android-dev/home.nix
       ];
       # Match system.stateVersion above.
-      home.stateVersion = "26.05";
+      home.stateVersion = stateVersion;
     };
     media = {
       imports = [../features/vpn/home.nix];
-      home.stateVersion = "26.05";
+      home.stateVersion = stateVersion;
     };
   };
 

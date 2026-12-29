@@ -11,6 +11,11 @@
   };
   androidSdk = androidComposition.androidsdk;
   androidHome = "${androidSdk}/libexec/android-sdk";
+  sessionVars = {
+    ANDROID_HOME = androidHome;
+    ANDROID_SDK_ROOT = androidHome;
+    JAVA_HOME = "${pkgs.jdk17.home}";
+  };
 in {
   home.packages = [
     # Exposes adb, fastboot, and sdkmanager in bin/.
@@ -19,15 +24,6 @@ in {
     pkgs.gradle
   ];
 
-  home.sessionVariables = {
-    ANDROID_HOME = androidHome;
-    ANDROID_SDK_ROOT = androidHome;
-    JAVA_HOME = "${pkgs.jdk17.home}";
-  };
-
-  systemd.user.sessionVariables = {
-    ANDROID_HOME = androidHome;
-    ANDROID_SDK_ROOT = androidHome;
-    JAVA_HOME = "${pkgs.jdk17.home}";
-  };
+  home.sessionVariables = sessionVars;
+  systemd.user.sessionVariables = sessionVars;
 }

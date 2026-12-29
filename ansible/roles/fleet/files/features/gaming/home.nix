@@ -213,17 +213,12 @@
   # gamemoderun runs inside gamescope so it tracks the game, not the compositor.
   mkGamescopeWrapper = {
     name,
-    fixedMode ? null,
-  }: let
     # 0x0 means auto-detect from the active display.
-    pinned =
-      if fixedMode == null
-      then {
-        width = 0;
-        height = 0;
-      }
-      else fixedMode;
-  in
+    fixedMode ? {
+      width = 0;
+      height = 0;
+    },
+  }:
     pkgs.writeShellApplication {
       inherit name;
       runtimeInputs = [
@@ -240,8 +235,8 @@
         args=(--fullscreen --expose-wayland)
 
         # Pinned resolution (0 means use the monitor's current mode).
-        fixed_width=${toString pinned.width}
-        fixed_height=${toString pinned.height}
+        fixed_width=${toString fixedMode.width}
+        fixed_height=${toString fixedMode.height}
 
         # Read the current output mode and refresh rate (mHz -> Hz) from cosmic-randr.
         if mode=$(
@@ -336,24 +331,24 @@
       --replace-fail "Exec=steam %U" "Exec=${lib.getExe steam-tweaked} %U"
   '';
 in {
-  home.packages = with pkgs; [
-    # Unfree (allowUnfree in ../../systems/base.nix); wrapped with Proton-GE.
+  home.packages = [
+    # Unfree (allowUnfree is set in ../../flake.nix via ../../systems/base.nix); wrapped with Proton-GE.
     steam-client
 
     # The same sandbox on its own: `steam-run ./some-prebuilt-binary`.
-    steam-run
+    pkgs.steam-run
 
     # Frame-timing overlay (`mangohud %command%`, or GAMESCOPE_HUD=1 under gamescope).
-    mangohud
+    pkgs.mangohud
 
     # Deadlock mod manager (nixpkgs pin; modifies game files in Steam library).
-    deadlock-mod-manager
+    pkgs.deadlock-mod-manager
 
     # OSRS Jagex-account launcher (OSRS only; RS3 skipped).
-    bolt-launcher
+    pkgs.bolt-launcher
 
     # Standalone RuneLite launcher for non-Jagex accounts.
-    runelite
+    pkgs.runelite
 
     # Same wrapped Steam client on PATH.
     steam-tweaked

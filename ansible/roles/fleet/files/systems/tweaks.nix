@@ -1,6 +1,5 @@
 # Gaming latency and scheduling tweaks (per-user Steam and wrappers live in ../features/gaming/home.nix).
 {
-  config,
   lib,
   pkgs,
   ...
@@ -104,28 +103,71 @@
     '';
   };
 in {
-  boot.kernelParams = [
-    # Full preemption for lower wakeup latency (explicit even if switching off zen).
-    "preempt=full"
+  boot = {
+    kernelParams = [
+      # Full preemption for lower wakeup latency (explicit even if switching off zen).
+      "preempt=full"
 
-    # Disable lockup watchdogs to avoid periodic per-core interrupts.
-    "nowatchdog"
-  ];
+      # Disable lockup watchdogs to avoid periodic per-core interrupts.
+      "nowatchdog"
+    ];
 
-  # Load ntsync for Wine/Proton NT sync primitives (built-in on zen, module on mainline).
-  boot.kernelModules = ["ntsync"];
-  # Grant local seat access to /dev/ntsync, and raise amdgpu power1_cap to firmware max.
-  services.udev.extraRules = ''
-    KERNEL=="ntsync", MODE="0660", TAG+="uaccess"
+    # Load ntsync for Wine/Proton NT sync primitives (built-in on zen, module on mainline).
+    kernelModules = ["ntsync"];
 
-    SUBSYSTEM=="hwmon", ATTR{name}=="amdgpu", PROGRAM="${pkgs.coreutils}/bin/cat %S%p/power1_cap_max", ATTR{power1_cap}="%c"
-  '';
+    kernel.sysctl = {
+      # Raise memory-map limit for DX12 games under Proton (matches SteamOS).
+      "vm.max_map_count" = 2147483642;
 
-  # Run scx_lavd via scx_loader for latency-critical game threads.
-  # Stop manually with: systemctl stop scx_loader
-  services.scx-loader = {
-    enable = true;
-    config.default_sched = "scx_lavd";
+      # Turn off background memory compaction to avoid frame-time spikes.
+      "vm.compaction_proactiveness" = 0;
+    };
+  };
+
+  services = {
+    # Grant local seat access to /dev/ntsync, and raise amdgpu power1_cap to firmware max.
+    udev.extraRules = ''
+      KERNEL=="ntsync", MODE="0660", TAG+="uaccess"
+
+      SUBSYSTEM=="hwmon", ATTR{name}=="amdgpu", PROGRAM="${pkgs.coreutils}/bin/cat %S%p/power1_cap_max", ATTR{power1_cap}="%c"
+    '';
+
+    # Run scx_lavd via scx_loader for latency-critical game threads.
+    # Stop manually with: systemctl stop scx_loader
+    scx-loader = {
+      enable = true;
+      config.default_sched = "scx_lavd";
+    };
+
+    # Spread device interrupts (GPU, NVMe) across cores.
+    irqbalance.enable = true;
+
+    pipewire = {
+      # Lower PipeWire quantum to 512 frames (~10.6 ms at 48 kHz); 256 causes xruns on the USB headset mic.
+      extraConfig.pipewire."92-low-latency" = {
+        "context.properties" = {
+          "default.clock.quantum" = 512;
+          "default.clock.min-quantum" = 512;
+          "default.clock.max-quantum" = 2048;
+        };
+      };
+
+      # Extra ALSA buffer headroom for the wireless USB headset mic (matched by node.name, not card index).
+      wireplumber.extraConfig."92-usb-headset-mic" = {
+        "monitor.alsa.rules" = [
+          {
+            matches = [
+              {
+                "node.name" = "~alsa_input\\.usb-Logitech_PRO_X_Wireless_Gaming_Headset.*";
+              }
+            ];
+            actions.update-props = {
+              "api.alsa.headroom" = 1024;
+            };
+          }
+        ];
+      };
+    };
   };
 
   # Skip core dump tracing while a game runs via a /run drop-in.
@@ -188,41 +230,5 @@ in {
   programs.gamescope = {
     enable = true;
     capSysNice = false;
-  };
-
-  # Spread device interrupts (GPU, NVMe) across cores.
-  services.irqbalance.enable = true;
-
-  boot.kernel.sysctl = {
-    # Raise memory-map limit for DX12 games under Proton (matches SteamOS).
-    "vm.max_map_count" = 2147483642;
-
-    # Turn off background memory compaction to avoid frame-time spikes.
-    "vm.compaction_proactiveness" = 0;
-  };
-
-  # Lower PipeWire quantum to 512 frames (~10.6 ms at 48 kHz); 256 causes xruns on the USB headset mic.
-  services.pipewire.extraConfig.pipewire."92-low-latency" = {
-    "context.properties" = {
-      "default.clock.quantum" = 512;
-      "default.clock.min-quantum" = 512;
-      "default.clock.max-quantum" = 2048;
-    };
-  };
-
-  # Extra ALSA buffer headroom for the wireless USB headset mic (matched by node.name, not card index).
-  services.pipewire.wireplumber.extraConfig."92-usb-headset-mic" = {
-    "monitor.alsa.rules" = [
-      {
-        matches = [
-          {
-            "node.name" = "~alsa_input\\.usb-Logitech_PRO_X_Wireless_Gaming_Headset.*";
-          }
-        ];
-        actions.update-props = {
-          "api.alsa.headroom" = 1024;
-        };
-      }
-    ];
   };
 }

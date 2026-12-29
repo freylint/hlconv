@@ -27,6 +27,7 @@
     home-manager,
     ...
   }: let
+    inherit (nixpkgs) lib;
     system = "x86_64-linux";
 
     # Shared nixpkgs config for both `pkgs` and host modules (`specialArgs`).
@@ -47,24 +48,24 @@
 
     # Each ./hosts/<name>.nix becomes a nixosConfigurations.<name> output.
     hostModules =
-      nixpkgs.lib.filterAttrs (
-        file: kind: kind == "regular" && nixpkgs.lib.hasSuffix ".nix" file
+      lib.filterAttrs (
+        file: kind: kind == "regular" && lib.hasSuffix ".nix" file
       )
       (builtins.readDir ./hosts);
 
-    devTools = with pkgs; [
-      alejandra
-      shfmt
-      nil
-      statix
-      deadnix
-      nix-tree
-      tree
-      nixos-anywhere
-      mkpasswd
-      git
-      ansible
-      python3
+    devTools = [
+      pkgs.alejandra
+      pkgs.shfmt
+      pkgs.nil
+      pkgs.statix
+      pkgs.deadnix
+      pkgs.nix-tree
+      pkgs.tree
+      pkgs.nixos-anywhere
+      pkgs.mkpasswd
+      pkgs.git
+      pkgs.ansible
+      pkgs.python3
 
       # The fleet CLI, same program as `nix run .#fleet`.
       fleetCli
@@ -87,10 +88,10 @@
     # Fleet CLI wrapper; finds the checkout so inventory edits apply right away.
     fleetCli = pkgs.writeShellApplication {
       name = "fleet";
-      runtimeInputs = with pkgs; [
-        ansible
-        git
-        nix
+      runtimeInputs = [
+        pkgs.ansible
+        pkgs.git
+        pkgs.nix
       ];
       text = ''
         # Walk up from store path or checkout to find ansible/bin/fleet.
@@ -131,10 +132,10 @@
   in {
     # Export one NixOS configuration per module in ./hosts.
     nixosConfigurations =
-      nixpkgs.lib.mapAttrs' (
+      lib.mapAttrs' (
         file: _:
-          nixpkgs.lib.nameValuePair (nixpkgs.lib.removeSuffix ".nix" file)
-          (nixpkgs.lib.nixosSystem {
+          lib.nameValuePair (lib.removeSuffix ".nix" file)
+          (lib.nixosSystem {
             specialArgs = {inherit inputs nixpkgsConfig;};
             modules = [
               home-manager.nixosModules.home-manager
@@ -152,7 +153,7 @@
     apps.${system} = {
       fleet = {
         type = "app";
-        program = "${fleetCli}/bin/fleet";
+        program = lib.getExe fleetCli;
       };
     };
 
@@ -173,7 +174,7 @@
         # List tracked files with gitignore rules; `-a` keeps dotfiles visible.
         alias tree='git ls-files | tree --fromfile -a'
 
-        echo "hlconv dev shell: ${nixpkgs.lib.concatMapStringsSep ", " nixpkgs.lib.getName devTools}"
+        echo "hlconv dev shell: ${lib.concatMapStringsSep ", " lib.getName devTools}"
         echo "  deploy             update THIS machine, through the fleet's switch"
         echo "  deploy -e cicd_deploy_confirm=false   the same, no confirmation"
         echo "  deploy-n           gate, build and diff it; switch nothing"

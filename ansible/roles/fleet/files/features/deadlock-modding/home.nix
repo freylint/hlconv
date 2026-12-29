@@ -7,16 +7,30 @@
   ...
 }: let
   blenderSeries = lib.versions.majorMinor pkgs.blender.version;
+  blenderDir = "blender/${blenderSeries}/scripts";
+  enableBlenderAddon = module: ''
+    import bpy
+
+
+    def register():
+        if "${module}" not in bpy.context.preferences.addons:
+            bpy.context.preferences.addons.new().module = "${module}"
+
+
+    def unregister():
+        pass
+  '';
 
   # Pinned SourceIO release archive. Bump version and hash together.
+  sourceioVersion = "6.1.0";
   sourceioSrc = pkgs.fetchzip {
-    url = "https://github.com/REDxEYE/SourceIO/releases/download/6.1.0/SourceIO.zip";
+    url = "https://github.com/REDxEYE/SourceIO/releases/download/${sourceioVersion}/SourceIO.zip";
     hash = "sha256-0EyB5VsyzGYTILRXTdOfUBv0zd7rMtR6UEYxsERqLwg=";
   };
 
   # Patch bundled native lib to load libstdc++.so.6 from the Nix store.
   sourceio =
-    pkgs.runCommand "sourceio-6.1.0" {
+    pkgs.runCommand "sourceio-${sourceioVersion}" {
       nativeBuildInputs = [pkgs.patchelf];
     } ''
       cp -r --no-preserve=mode ${sourceioSrc} "$out"
@@ -34,69 +48,48 @@
     hash = "sha256-An2Q/TllSa+lcvps1WiwnKjO7bKNMXumkhGHcxmxloI=";
   };
 
-  mcpForBlender = pkgs.python3Packages.buildPythonApplication {
+  py = pkgs.python3Packages;
+  mcpForBlender = py.buildPythonApplication {
     pname = "mcp-for-blender";
     version = "2.7.0";
     pyproject = true;
     src = mcpForBlenderSrc;
-    build-system = [pkgs.python3Packages.setuptools];
+    build-system = [py.setuptools];
     dependencies = [
-      pkgs.python3Packages.mcp_1
-      pkgs.python3Packages.httpx
+      py.mcp_1
+      py.httpx
     ];
     doCheck = false;
     meta.mainProgram = "mcp-for-blender";
   };
 in {
-  home.packages = with pkgs; [
+  home.packages = [
     # Source 2 decompiler CLI and VPK packer (vpkedit, vpkeditcli).
-    source2viewer-cli
-    vpkedit
+    pkgs.source2viewer-cli
+    pkgs.vpkedit
 
     # 3D modeling (SourceIO and MCP add-ons are linked below).
-    blender
+    pkgs.blender
     mcpForBlender
 
     # Wine and Proton helpers for Windows tools (CSDK, resourcecompiler, Source2Viewer GUI).
-    wineWow64Packages.stable
-    winetricks
-    protontricks
+    pkgs.wineWow64Packages.stable
+    pkgs.winetricks
+    pkgs.protontricks
 
     # Texture and media helpers.
-    krita
-    imagemagick
-    ffmpeg
+    pkgs.krita
+    pkgs.imagemagick
+    pkgs.ffmpeg
   ];
 
-  # Link and enable the SourceIO Blender add-on at startup.
-  xdg.configFile."blender/${blenderSeries}/scripts/addons/SourceIO".source = sourceio;
-  xdg.configFile."blender/${blenderSeries}/scripts/startup/enable_sourceio.py".text = ''
-    import bpy
-
-
-    def register():
-        if "SourceIO" not in bpy.context.preferences.addons:
-            bpy.context.preferences.addons.new().module = "SourceIO"
-
-
-    def unregister():
-        pass
-  '';
-
-  # Link and enable the MCP for Blender add-on at startup.
-  xdg.configFile."blender/${blenderSeries}/scripts/addons/blender_mcp.py".source = "${mcpForBlenderSrc}/addon.py";
-  xdg.configFile."blender/${blenderSeries}/scripts/startup/enable_blender_mcp.py".text = ''
-    import bpy
-
-
-    def register():
-        if "blender_mcp" not in bpy.context.preferences.addons:
-            bpy.context.preferences.addons.new().module = "blender_mcp"
-
-
-    def unregister():
-        pass
-  '';
+  # Link and enable Blender add-ons at startup.
+  xdg.configFile = {
+    "${blenderDir}/addons/SourceIO".source = sourceio;
+    "${blenderDir}/startup/enable_sourceio.py".text = enableBlenderAddon "SourceIO";
+    "${blenderDir}/addons/blender_mcp.py".source = "${mcpForBlenderSrc}/addon.py";
+    "${blenderDir}/startup/enable_blender_mcp.py".text = enableBlenderAddon "blender_mcp";
+  };
 
   # Register Blender in Home Manager's shared MCP server list.
   programs.mcp = {

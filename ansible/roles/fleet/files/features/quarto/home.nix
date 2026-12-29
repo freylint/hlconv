@@ -34,7 +34,7 @@ in {
 
     ((pkgs.quarto.override {
         rWrapper = null;
-        extraPythonPackages = ps: with ps; [matplotlib pandas];
+        extraPythonPackages = ps: [ps.matplotlib ps.pandas];
       })
       .overrideAttrs (_: {
         version = quartoVersion;

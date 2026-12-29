@@ -28,7 +28,7 @@
 
   jsonFormat = pkgs.formats.json {};
 in {
-  # Both of these are unfree. allowUnfree is set in ../../systems/base.nix.
+  # Both of these are unfree (allowUnfree is set in ../../flake.nix via ../../systems/base.nix).
   home.packages = [
     # From claude-desktop flake input in ../../flake.nix (uses /dev/kvm for Cowork VM).
     inputs.claude-desktop.packages.${pkgs.stdenv.hostPlatform.system}.default

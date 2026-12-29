@@ -13,12 +13,12 @@
 
   journalAgentRun = pkgs.writeShellApplication {
     name = "journal-agent-run";
-    runtimeInputs = with pkgs; [
-      antigravity-cli
-      coreutils
-      git
-      openssh
-      python3
+    runtimeInputs = [
+      pkgs.antigravity-cli
+      pkgs.coreutils
+      pkgs.git
+      pkgs.openssh
+      pkgs.python3
     ];
     text = ''
             set -euo pipefail
@@ -171,12 +171,12 @@
 
   journalRemind = pkgs.writeShellApplication {
     name = "journal-remind";
-    runtimeInputs = with pkgs; [
-      coreutils
-      git
-      libnotify
-      openssh
-      python3
+    runtimeInputs = [
+      pkgs.coreutils
+      pkgs.git
+      pkgs.libnotify
+      pkgs.openssh
+      pkgs.python3
     ];
     text = ''
       set -euo pipefail

@@ -28,6 +28,12 @@
     yellow = "#fdbc4b";
   };
 
+  # Repeated colours outside the core Breeze Dark palette.
+  teal = "#1abc9c";
+  purple = "#9b59b6";
+  typeBlue = "#2980b9";
+  varTeal = "#27aeae";
+
   # TextMate rule helpers; `style` leaves foreground unchanged.
   tok = scope: foreground: {
     inherit scope;
@@ -45,45 +51,45 @@
     settings = {inherit fontStyle;};
   };
 in {
-  home.packages = with pkgs; [
+  home.packages = [
     # Nix tools (Neovim comes from ../nvf/home.nix; git from ../../systems/base.nix).
-    nil
-    alejandra
+    pkgs.nil
+    pkgs.alejandra
 
     # Python
-    python3
-    uv
+    pkgs.python3
+    pkgs.uv
 
     # Rust
-    rustc
-    cargo
-    rust-analyzer
-    clippy
-    rustfmt
+    pkgs.rustc
+    pkgs.cargo
+    pkgs.rust-analyzer
+    pkgs.clippy
+    pkgs.rustfmt
 
     # Node.js
-    nodejs
-    pnpm
-    typescript
-    typescript-language-server
+    pkgs.nodejs
+    pkgs.pnpm
+    pkgs.typescript
+    pkgs.typescript-language-server
 
     # C / C++
-    gcc
-    gnumake
-    cmake
-    gdb
-    clang-tools
-    pkg-config
+    pkgs.gcc
+    pkgs.gnumake
+    pkgs.cmake
+    pkgs.gdb
+    pkgs.clang-tools
+    pkgs.pkg-config
   ];
 
-  # Unfree (allowUnfree in ../../systems/base.nix); settings.json is managed here.
+  # Unfree (allowUnfree is set in ../../flake.nix via ../../systems/base.nix); settings.json is managed here.
   programs.vscode = {
     enable = true;
 
     profiles.default = {
-      extensions = with pkgs.vscode-extensions; [
-        anthropic.claude-code
-        jnoortheen.nix-ide
+      extensions = [
+        pkgs.vscode-extensions.anthropic.claude-code
+        pkgs.vscode-extensions.jnoortheen.nix-ide
       ];
 
       userSettings = {
@@ -274,9 +280,9 @@ in {
           "gitDecoration.addedResourceForeground" = breeze.positive;
           "gitDecoration.modifiedResourceForeground" = breeze.neutral;
           "gitDecoration.deletedResourceForeground" = breeze.negative;
-          "gitDecoration.untrackedResourceForeground" = "#1abc9c";
+          "gitDecoration.untrackedResourceForeground" = teal;
           "gitDecoration.ignoredResourceForeground" = breeze.textDim;
-          "gitDecoration.conflictingResourceForeground" = "#9b59b6";
+          "gitDecoration.conflictingResourceForeground" = purple;
 
           # Matches foot ANSI palette in ../../users/default.nix.
           "terminal.background" = breeze.view;
@@ -288,8 +294,8 @@ in {
           "terminal.ansiGreen" = "#11d116";
           "terminal.ansiYellow" = breeze.neutral;
           "terminal.ansiBlue" = breeze.link;
-          "terminal.ansiMagenta" = "#9b59b6";
-          "terminal.ansiCyan" = "#1abc9c";
+          "terminal.ansiMagenta" = purple;
+          "terminal.ansiCyan" = teal;
           "terminal.ansiWhite" = breeze.text;
           "terminal.ansiBrightBlack" = breeze.textDim;
           "terminal.ansiBrightRed" = "#c0392b";
@@ -309,18 +315,18 @@ in {
             (bold ["keyword" "storage.modifier" "storage.type.function" "keyword.operator.new"] breeze.code)
             (bold ["keyword.control" "keyword.control.flow"] breeze.yellow)
             (tok ["keyword.operator" "punctuation" "meta.brace"] breeze.code)
-            (tok ["storage.type" "support.type" "entity.name.type" "entity.name.class" "entity.name.namespace" "entity.other.inherited-class"] "#2980b9")
+            (tok ["storage.type" "support.type" "entity.name.type" "entity.name.class" "entity.name.namespace" "entity.other.inherited-class"] typeBlue)
             (tok ["entity.name.function" "support.function" "meta.function-call"] "#8e44ad")
-            (tok ["variable" "variable.other" "meta.definition.variable"] "#27aeae")
+            (tok ["variable" "variable.other" "meta.definition.variable"] varTeal)
             (tok ["variable.parameter"] breeze.code)
             (bold ["variable.language" "support.variable" "support.class.builtin" "support.function.builtin"] breeze.textDim)
-            (tok ["constant.language" "constant.other" "support.constant"] "#27aeae")
+            (tok ["constant.language" "constant.other" "support.constant"] varTeal)
             (tok ["constant.numeric"] breeze.neutral)
             (tok ["string" "string.quoted"] "#f44f4f")
             (tok ["string.regexp" "string.quoted.docstring" "string.unquoted.heredoc"] breeze.negative)
             (tok ["constant.character" "constant.character.escape"] breeze.highlight)
             (tok ["keyword.control.import" "keyword.control.at-rule" "meta.preprocessor" "entity.name.function.preprocessor"] breeze.positive)
-            (tok ["entity.other.attribute-name" "meta.attribute" "support.type.property-name" "variable.other.member"] "#2980b9")
+            (tok ["entity.other.attribute-name" "meta.attribute" "support.type.property-name" "variable.other.member"] typeBlue)
             (tok ["entity.name.tag"] breeze.code)
             (bold ["markup.heading"] breeze.highlight)
             (style "bold" ["markup.bold"])

@@ -5,13 +5,21 @@
   nixpkgsConfig,
   pkgs,
   ...
-}: {
+}: let
+  locale = "en_US.UTF-8";
+in {
   # Needed so later rebuilds can evaluate the fleet's root flake.
   nix.settings.experimental-features = ["nix-command" "flakes"];
 
   # Boot
-  boot.loader.systemd-boot.enable = true;
-  boot.loader.efi.canTouchEfiVariables = true;
+  boot = {
+    loader = {
+      systemd-boot.enable = true;
+      efi.canTouchEfiVariables = true;
+    };
+    # Prefer zram compression over dropping page cache.
+    kernel.sysctl."vm.swappiness" = 180;
+  };
 
   # Compressed swap in RAM so memory spikes hit zram before OOM.
   zramSwap = {
@@ -34,12 +42,6 @@
     }
   ];
 
-  # Prefer zram compression over dropping page cache.
-  boot.kernel.sysctl."vm.swappiness" = 180;
-
-  # Cap runtime journal in /run (RAM) so log bursts cannot starve memory.
-  services.journald.settings.Journal.RuntimeMaxUse = "64M";
-
   # Cap stored core dumps.
   systemd.coredump.settings.Coredump = {
     MaxUse = "1G";
@@ -49,32 +51,39 @@
   networking.networkmanager.enable = true;
 
   # Locale and timezone.
-  i18n.defaultLocale = "en_US.UTF-8";
-  i18n.extraLocaleSettings = {
-    LC_ADDRESS = "en_US.UTF-8";
-    LC_IDENTIFICATION = "en_US.UTF-8";
-    LC_MEASUREMENT = "en_US.UTF-8";
-    LC_MONETARY = "en_US.UTF-8";
-    LC_NAME = "en_US.UTF-8";
-    LC_NUMERIC = "en_US.UTF-8";
-    LC_PAPER = "en_US.UTF-8";
-    LC_TELEPHONE = "en_US.UTF-8";
-    LC_TIME = "en_US.UTF-8";
+  i18n = {
+    defaultLocale = locale;
+    extraLocaleSettings = lib.genAttrs [
+      "LC_ADDRESS"
+      "LC_IDENTIFICATION"
+      "LC_MEASUREMENT"
+      "LC_MONETARY"
+      "LC_NAME"
+      "LC_NUMERIC"
+      "LC_PAPER"
+      "LC_TELEPHONE"
+      "LC_TIME"
+    ] (_: locale);
   };
 
-  # Printing
-  services.printing.enable = true;
+  services = {
+    # Cap runtime journal in /run (RAM) so log bursts cannot starve memory.
+    journald.settings.Journal.RuntimeMaxUse = "64M";
 
-  # Audio: PipeWire
-  services.pulseaudio.enable = false;
+    # Printing
+    printing.enable = true;
+
+    # Audio: PipeWire
+    pulseaudio.enable = false;
+    pipewire = {
+      enable = true;
+      alsa.enable = true;
+      alsa.support32Bit = true;
+      pulse.enable = true;
+    };
+  };
+
   security.rtkit.enable = true;
-  services.pipewire = {
-    enable = true;
-    alsa.enable = true;
-    alsa.support32Bit = true;
-    pulse.enable = true;
-    # jack.enable = true;
-  };
 
   # Users are defined in ../users/
 
@@ -102,9 +111,7 @@
 
   environment = {
     localBinInPath = true;
-    systemPackages = with pkgs; [
-      git
-    ];
+    systemPackages = [pkgs.git];
     etc = {
       # Chrome extensions via enterprise policy (keys are Chrome Web Store IDs).
       "opt/chrome/policies/managed/extensions.json".text = builtins.toJSON {
@@ -125,9 +132,5 @@
   };
 
   # Fonts
-  fonts.packages = with pkgs; [
-    nerd-fonts.jetbrains-mono
-  ];
-  # services.openssh.enable = true;
-  # networking.firewall.allowedTCPPorts = [ ];
+  fonts.packages = [pkgs.nerd-fonts.jetbrains-mono];
 }

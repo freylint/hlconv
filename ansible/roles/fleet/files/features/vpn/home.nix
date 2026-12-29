@@ -2,6 +2,6 @@
 {pkgs, ...}: {
   home.packages = [
     # Uses gnome-keyring (unlocked by ../../systems/desktop.nix) over D-Bus.
-    pkgs.protonvpn-gui
+    pkgs.proton-vpn
   ];
 }
