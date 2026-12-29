@@ -33,6 +33,27 @@ Use these when your task changes system config, home config, or mods, and back
 your claim with real command output. Still warn before any step that destroys
 data or cannot be undone.
 
+## Run tasks through the orchestrator
+
+Run every task in this repo through the orchestrator workflow in
+`agents/orchestrator.md`. It leads seven specialist agents in `agents/`:
+`plan`, `spawn`, `monitor`, `verify`, `pentest`, `integrate`, and
+`retrospective`.
+
+How to pick it up depends on your host tool:
+
+- If `orchestrator` is already loaded as a subagent (such as in `agy` via
+  `.agents/agents.json`), hand the task to the `orchestrator` subagent first
+  and let it run the workflow.
+- If `orchestrator` is not loaded as a named subagent (such as in `claude` CLI
+  or another coding agent), read `agents/orchestrator.md` first and act as the
+  orchestrator yourself. Spawn a subagent for each phase you need and tell it
+  to follow its role file in `agents/<role>.md`. If your tool cannot spawn
+  subagents, run the needed phases yourself in order.
+- If you are already running as `orchestrator` or as one of the seven
+  specialist subagents, do your assigned role directly. Do not spawn another
+  `orchestrator`.
+
 ## Tasks an agent may take
 
 They live in the journal, and so do their rules:
