@@ -33,7 +33,7 @@ public final class JournalAlarmParser {
             this.hour = hour;
             this.minute = minute;
             this.enabled = enabled;
-            this.label = label == null ? "" : label.replace('\r', ' ').replace('\n', ' ').trim();
+            this.label = MarkdownLines.normalizeInline(label);
             this.sourceKey = AlarmItem.SOURCE_JOURNAL_PREFIX
                     + AlarmSchedule.formatTime(hour, minute)
                     + ":"
@@ -70,16 +70,6 @@ public final class JournalAlarmParser {
         }
     }
 
-    private static final class HeadingInfo {
-        final int level;
-        final String title;
-
-        HeadingInfo(int level, String title) {
-            this.level = level;
-            this.title = title;
-        }
-    }
-
     /** Parse all alarms from journal Markdown and return them sorted by time. */
     public static List<ParsedAlarm> parse(String markdown) {
         if (markdown == null || markdown.trim().isEmpty()) {
@@ -89,42 +79,20 @@ public final class JournalAlarmParser {
         Map<String, ParsedAlarm> deduped = new LinkedHashMap<>();
         String[] lines = markdown.split("\n", -1);
 
-        boolean inFence = false;
-        char fenceChar = 0;
-        int fenceLen = 0;
+        MarkdownLines.FenceTracker fences = new MarkdownLines.FenceTracker();
 
         int alarmsHeadingLevel = 0;
         int excludedHeadingLevel = 0;
 
         for (String rawLine : lines) {
-            String line = rawLine.endsWith("\r")
-                    ? rawLine.substring(0, rawLine.length() - 1)
-                    : rawLine;
+            String line = MarkdownLines.stripCr(rawLine);
             String trimmed = line.trim();
 
-            if (!inFence) {
-                int len = countFencePrefix(trimmed, '`');
-                char ch = '`';
-                if (len < 3) {
-                    len = countFencePrefix(trimmed, '~');
-                    ch = '~';
-                }
-                if (len >= 3) {
-                    inFence = true;
-                    fenceChar = ch;
-                    fenceLen = len;
-                    continue;
-                }
-            } else {
-                if (isClosingFence(trimmed, fenceChar, fenceLen)) {
-                    inFence = false;
-                    fenceChar = 0;
-                    fenceLen = 0;
-                }
+            if (fences.consume(trimmed)) {
                 continue;
             }
 
-            HeadingInfo heading = parseHeading(trimmed);
+            MarkdownLines.Heading heading = MarkdownLines.parseHeading(trimmed);
             if (heading != null) {
                 if (alarmsHeadingLevel > 0 && heading.level <= alarmsHeadingLevel) {
                     alarmsHeadingLevel = 0;
@@ -144,7 +112,7 @@ public final class JournalAlarmParser {
                 continue;
             }
 
-            String listBody = extractListBody(trimmed);
+            String listBody = MarkdownLines.extractListBody(trimmed);
             if (listBody == null) {
                 continue;
             }
@@ -177,77 +145,10 @@ public final class JournalAlarmParser {
         return out;
     }
 
-    private static int countFencePrefix(String trimmed, char ch) {
-        int i = 0;
-        while (i < trimmed.length() && trimmed.charAt(i) == ch) {
-            i++;
-        }
-        return i;
-    }
-
-    private static boolean isClosingFence(String trimmed, char fenceChar, int minLen) {
-        int count = countFencePrefix(trimmed, fenceChar);
-        if (count < minLen) {
-            return false;
-        }
-        for (int i = count; i < trimmed.length(); i++) {
-            if (!Character.isWhitespace(trimmed.charAt(i))) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    private static HeadingInfo parseHeading(String trimmed) {
-        int level = 0;
-        while (level < trimmed.length() && level < 6 && trimmed.charAt(level) == '#') {
-            level++;
-        }
-        if (level == 0 || level >= trimmed.length()) {
-            return null;
-        }
-        char after = trimmed.charAt(level);
-        if (after != ' ' && after != '\t') {
-            return null;
-        }
-        String rest = trimmed.substring(level + 1).trim();
-        if (rest.endsWith("}")) {
-            int braceIdx = rest.lastIndexOf('{');
-            if (braceIdx >= 0) {
-                rest = rest.substring(0, braceIdx).trim();
-            }
-        }
-        while (rest.endsWith("#")) {
-            rest = rest.substring(0, rest.length() - 1).trim();
-        }
-        if (rest.isEmpty()) {
-            return null;
-        }
-        return new HeadingInfo(level, rest);
-    }
-
-    private static String extractListBody(String trimmed) {
-        if (trimmed.length() < 2) {
-            return null;
-        }
-        char first = trimmed.charAt(0);
-        if ((first == '-' || first == '*' || first == '+')
-                && (trimmed.charAt(1) == ' ' || trimmed.charAt(1) == '\t')) {
-            return trimmed.substring(2).trim();
-        }
-        return null;
-    }
-
     private static ParsedAlarm parseSectionItem(String body) {
-        boolean enabled = true;
-        String rest = body;
-        if (rest.startsWith("[ ]")) {
-            enabled = true;
-            rest = rest.substring(3).trim();
-        } else if (rest.startsWith("[x]") || rest.startsWith("[X]")) {
-            enabled = false;
-            rest = rest.substring(3).trim();
-        }
+        MarkdownLines.Checkbox checkbox = MarkdownLines.parseCheckbox(body);
+        boolean enabled = !checkbox.checked;
+        String rest = checkbox.rest;
 
         if (rest.regionMatches(true, 0, "alarm:", 0, "alarm:".length())) {
             rest = rest.substring("alarm:".length()).trim();
@@ -322,7 +223,7 @@ public final class JournalAlarmParser {
             }
         }
 
-        String label = cleanLabel(afterMin);
+        String label = MarkdownLines.stripLeadingSeparators(afterMin);
         return new ParsedAlarm(hour, minute, enabled, label);
     }
 
@@ -364,18 +265,5 @@ public final class JournalAlarmParser {
         }
         char ch = Character.toLowerCase(s.charAt(pos));
         return ch == 'p';
-    }
-
-    private static String cleanLabel(String raw) {
-        String s = raw == null ? "" : raw.trim();
-        while (!s.isEmpty()) {
-            char c = s.charAt(0);
-            if (c == '-' || c == '\u2013' || c == '\u2014' || c == ':' || c == '|') {
-                s = s.substring(1).trim();
-            } else {
-                break;
-            }
-        }
-        return s;
     }
 }

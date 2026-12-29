@@ -27,7 +27,7 @@ public final class ReminderState {
         if (ids != null) {
             for (String id : ids) {
                 if (id != null && !id.isEmpty()) {
-                    sb.append('\n').append(escapeField(id));
+                    sb.append('\n').append(DelimitedText.escapePipeField(id));
                 }
             }
         }
@@ -43,7 +43,7 @@ public final class ReminderState {
         Set<String> out = new LinkedHashSet<>();
         boolean checkedHeader = false;
         for (String rawLine : lines) {
-            String line = stripCr(rawLine);
+            String line = DelimitedText.stripCr(rawLine);
             if (line.trim().isEmpty()) {
                 continue;
             }
@@ -53,7 +53,7 @@ public final class ReminderState {
                     continue;
                 }
             }
-            String id = unescapeField(line);
+            String id = DelimitedText.unescapePipeField(line);
             if (!id.isEmpty()) {
                 out.add(id);
             }
@@ -69,9 +69,9 @@ public final class ReminderState {
             for (JournalReminderParser.ParsedReminder item : reminders) {
                 if (item != null) {
                     sb.append('\n')
-                            .append(escapeField(item.id)).append('|')
-                            .append(escapeField(item.timestamp)).append('|')
-                            .append(escapeField(item.message));
+                            .append(DelimitedText.escapePipeField(item.id)).append('|')
+                            .append(DelimitedText.escapePipeField(item.timestamp)).append('|')
+                            .append(DelimitedText.escapePipeField(item.message));
                 }
             }
         }
@@ -87,7 +87,7 @@ public final class ReminderState {
         List<JournalReminderParser.ParsedReminder> out = new ArrayList<>();
         boolean checkedHeader = false;
         for (String rawLine : lines) {
-            String line = stripCr(rawLine);
+            String line = DelimitedText.stripCr(rawLine);
             if (line.trim().isEmpty()) {
                 continue;
             }
@@ -114,72 +114,15 @@ public final class ReminderState {
         String timestamp;
         String message;
         if (secondPipe < 0) {
-            timestamp = unescapeField(line.substring(0, firstPipe));
-            message = unescapeField(line.substring(firstPipe + 1));
+            timestamp = DelimitedText.unescapePipeField(line.substring(0, firstPipe));
+            message = DelimitedText.unescapePipeField(line.substring(firstPipe + 1));
         } else {
-            timestamp = unescapeField(line.substring(firstPipe + 1, secondPipe));
-            message = unescapeField(line.substring(secondPipe + 1));
+            timestamp = DelimitedText.unescapePipeField(line.substring(firstPipe + 1, secondPipe));
+            message = DelimitedText.unescapePipeField(line.substring(secondPipe + 1));
         }
         if (message.trim().isEmpty()) {
             return null;
         }
         return new JournalReminderParser.ParsedReminder(timestamp, message, true);
-    }
-
-    private static String stripCr(String raw) {
-        return raw.endsWith("\r") ? raw.substring(0, raw.length() - 1) : raw;
-    }
-
-    private static String escapeField(String raw) {
-        if (raw == null || raw.isEmpty()) {
-            return "";
-        }
-        StringBuilder sb = new StringBuilder(raw.length());
-        for (int i = 0; i < raw.length(); i++) {
-            char c = raw.charAt(i);
-            if (c == '\\') {
-                sb.append("\\\\");
-            } else if (c == '|') {
-                sb.append("\\p");
-            } else if (c == '\n') {
-                sb.append("\\n");
-            } else if (c == '\r') {
-                sb.append("\\r");
-            } else {
-                sb.append(c);
-            }
-        }
-        return sb.toString();
-    }
-
-    private static String unescapeField(String escaped) {
-        if (escaped == null || escaped.isEmpty()) {
-            return "";
-        }
-        StringBuilder sb = new StringBuilder(escaped.length());
-        for (int i = 0; i < escaped.length(); i++) {
-            char c = escaped.charAt(i);
-            if (c == '\\' && i + 1 < escaped.length()) {
-                char next = escaped.charAt(i + 1);
-                if (next == '\\') {
-                    sb.append('\\');
-                    i++;
-                } else if (next == 'p') {
-                    sb.append('|');
-                    i++;
-                } else if (next == 'n') {
-                    sb.append('\n');
-                    i++;
-                } else if (next == 'r') {
-                    sb.append('\r');
-                    i++;
-                } else {
-                    sb.append(c);
-                }
-            } else {
-                sb.append(c);
-            }
-        }
-        return sb.toString();
     }
 }

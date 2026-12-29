@@ -208,8 +208,8 @@ public final class AlarmList {
                     .append(item.minute).append('|')
                     .append(item.enabled ? '1' : '0').append('|')
                     .append(item.triggerAtMillis).append('|')
-                    .append(escapeSource(item.sourceKey)).append('|')
-                    .append(escapeLabel(item.label));
+                    .append(DelimitedText.escapePipeField(item.sourceKey)).append('|')
+                    .append(DelimitedText.escapeTrailingField(item.label));
         }
         return sb.toString();
     }
@@ -225,9 +225,7 @@ public final class AlarmList {
         boolean checkedHeader = false;
         boolean hasSourceField = false;
         for (String rawLine : lines) {
-            String line = rawLine.endsWith("\r")
-                    ? rawLine.substring(0, rawLine.length() - 1)
-                    : rawLine;
+            String line = DelimitedText.stripCr(rawLine);
             if (line.trim().isEmpty()) {
                 continue;
             }
@@ -288,112 +286,11 @@ public final class AlarmList {
             int hour = Integer.parseInt(hourStr);
             int minute = Integer.parseInt(minuteStr);
             long triggerMs = Long.parseLong(triggerStr);
-            String sourceKey = unescapeSource(escapedSource);
-            String label = unescapeLabel(escapedLabel);
+            String sourceKey = DelimitedText.unescapePipeField(escapedSource);
+            String label = DelimitedText.unescapeTrailingField(escapedLabel);
             return new AlarmItem(id, hour, minute, enabled, triggerMs, label, sourceKey);
         } catch (IllegalArgumentException ignored) {
             return null;
         }
-    }
-
-    private static String escapeSource(String source) {
-        if (source == null || source.isEmpty()) {
-            return "";
-        }
-        StringBuilder sb = new StringBuilder(source.length());
-        for (int i = 0; i < source.length(); i++) {
-            char c = source.charAt(i);
-            if (c == '\\') {
-                sb.append("\\\\");
-            } else if (c == '|') {
-                sb.append("\\p");
-            } else if (c == '\n') {
-                sb.append("\\n");
-            } else if (c == '\r') {
-                sb.append("\\r");
-            } else {
-                sb.append(c);
-            }
-        }
-        return sb.toString();
-    }
-
-    private static String unescapeSource(String escaped) {
-        if (escaped == null || escaped.isEmpty()) {
-            return "";
-        }
-        StringBuilder sb = new StringBuilder(escaped.length());
-        for (int i = 0; i < escaped.length(); i++) {
-            char c = escaped.charAt(i);
-            if (c == '\\' && i + 1 < escaped.length()) {
-                char next = escaped.charAt(i + 1);
-                if (next == '\\') {
-                    sb.append('\\');
-                    i++;
-                } else if (next == 'p') {
-                    sb.append('|');
-                    i++;
-                } else if (next == 'n') {
-                    sb.append('\n');
-                    i++;
-                } else if (next == 'r') {
-                    sb.append('\r');
-                    i++;
-                } else {
-                    sb.append(c);
-                }
-            } else {
-                sb.append(c);
-            }
-        }
-        return sb.toString();
-    }
-
-    private static String escapeLabel(String label) {
-        if (label == null || label.isEmpty()) {
-            return "";
-        }
-        StringBuilder sb = new StringBuilder(label.length());
-        for (int i = 0; i < label.length(); i++) {
-            char c = label.charAt(i);
-            if (c == '\\') {
-                sb.append("\\\\");
-            } else if (c == '\n') {
-                sb.append("\\n");
-            } else if (c == '\r') {
-                sb.append("\\r");
-            } else {
-                sb.append(c);
-            }
-        }
-        return sb.toString();
-    }
-
-    private static String unescapeLabel(String escaped) {
-        if (escaped == null || escaped.isEmpty()) {
-            return "";
-        }
-        StringBuilder sb = new StringBuilder(escaped.length());
-        for (int i = 0; i < escaped.length(); i++) {
-            char c = escaped.charAt(i);
-            if (c == '\\' && i + 1 < escaped.length()) {
-                char next = escaped.charAt(i + 1);
-                if (next == '\\') {
-                    sb.append('\\');
-                    i++;
-                } else if (next == 'n') {
-                    sb.append('\n');
-                    i++;
-                } else if (next == 'r') {
-                    sb.append('\r');
-                    i++;
-                } else {
-                    sb.append(c);
-                }
-            } else {
-                sb.append(c);
-            }
-        }
-        return sb.toString();
     }
 }

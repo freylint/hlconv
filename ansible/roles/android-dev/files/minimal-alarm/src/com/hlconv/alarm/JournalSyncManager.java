@@ -170,15 +170,11 @@ public final class JournalSyncManager {
 
             ReminderSyncOutcome reminderOutcome = syncRemindersOnly(appContext, true);
 
-            String alarmSummary;
-            if (result.totalJournalCount == 0) {
-                alarmSummary = "No alarms in " + config.repoSlug();
-            } else {
-                alarmSummary = "Pulled " + result.totalJournalCount
-                        + (result.totalJournalCount == 1 ? " alarm" : " alarms")
-                        + " (+" + result.addedCount + ", -" + result.removedCount + ")";
-            }
-
+            String alarmSummary = JournalSyncStatusFormatter.formatAlarmSummary(
+                    config.repoSlug(),
+                    result.totalJournalCount,
+                    result.addedCount,
+                    result.removedCount);
             String summary = alarmSummary + "; " + formatReminderPart(config, reminderOutcome);
             JournalSyncStore.saveLastStatus(appContext, summary);
             AlarmScheduler.notifyAlarmsChanged(appContext);
@@ -233,7 +229,7 @@ public final class JournalSyncManager {
                 ReminderStore.saveDeliveredIds(appContext, updatedDelivered);
             }
 
-            String status = buildReminderStatus(
+            String status = JournalSyncStatusFormatter.buildReminderStatus(
                     result.totalActiveCount,
                     result.newCount,
                     notified.size(),
@@ -269,34 +265,16 @@ public final class JournalSyncManager {
             JournalSyncConfig config,
             ReminderSyncOutcome outcome) {
         if (outcome == null) {
-            return "reminders skipped";
+            return JournalSyncStatusFormatter.formatReminderPart(
+                    config.remindersPath, true, false, 0, "", 0, 0);
         }
-        if (!outcome.success) {
-            if (outcome.statusCode == 404) {
-                return config.remindersPath + " not found (404)";
-            }
-            return outcome.statusMessage;
-        }
-        return outcome.activeCount
-                + (outcome.activeCount == 1 ? " reminder" : " reminders")
-                + (outcome.notifiedCount > 0 ? (" (" + outcome.notifiedCount + " new)") : "");
-    }
-
-    private static String buildReminderStatus(
-            int activeCount,
-            int newCount,
-            int notifiedCount,
-            boolean permissionBlocked) {
-        if (activeCount == 0) {
-            return "0 active";
-        }
-        String base = activeCount + " active";
-        if (notifiedCount > 0) {
-            return base + ", " + notifiedCount + " notified";
-        }
-        if (newCount > 0 && permissionBlocked) {
-            return base + " (notifications blocked)";
-        }
-        return base + ", 0 new";
+        return JournalSyncStatusFormatter.formatReminderPart(
+                config.remindersPath,
+                false,
+                outcome.success,
+                outcome.statusCode,
+                outcome.statusMessage,
+                outcome.activeCount,
+                outcome.notifiedCount);
     }
 }
