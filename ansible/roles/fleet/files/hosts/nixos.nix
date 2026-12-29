@@ -182,6 +182,19 @@ in {
     };
   };
 
+  # Let lingering user units (journal-agent) block sleep and idle when logged out.
+  security.polkit.extraConfig = ''
+    polkit.addRule(function (action, subject) {
+      if (
+        (action.id == "org.freedesktop.login1.inhibit-block-sleep" ||
+          action.id == "org.freedesktop.login1.inhibit-block-idle") &&
+        subject.user == "gen"
+      ) {
+        return polkit.Result.YES;
+      }
+    });
+  '';
+
   # Block sleep when no display is connected (headless runs).
   systemd.services.stay-awake-without-display = {
     description = "Keep this PC awake when no display is connected";

@@ -279,8 +279,6 @@ in {
   systemd.user.services.journal-agent = {
     Unit = {
       Description = "Sync journal and run agy on the top due [AI:O] or [AI:R] task";
-      After = ["network-online.target"];
-      Wants = ["network-online.target"];
       # Keep an active run alive during home-manager switches.
       X-RestartIfChanged = false;
     };
@@ -288,7 +286,8 @@ in {
     Service = {
       # `oneshot` stops overlapping runs if an agy turn takes over 30m.
       Type = "oneshot";
-      ExecStart = "${pkgs.systemd}/bin/systemd-inhibit --what=sleep --who=journal-agent --why=\"Running journal-agent task\" --mode=block ${lib.getExe journalAgentRun}";
+      # Block sleep and idle for the whole run, then release the lock on exit.
+      ExecStart = "${pkgs.systemd}/bin/systemd-inhibit --what=sleep:idle --who=journal-agent --why=\"Running journal-agent task\" --mode=block ${lib.getExe journalAgentRun}";
       WorkingDirectory = repoDir;
       Environment = [
         "PATH=/run/wrappers/bin:%h/.nix-profile/bin:/etc/profiles/per-user/%u/bin:/run/current-system/sw/bin"
@@ -302,8 +301,9 @@ in {
     Unit.Description = "Run journal-agent every 30 minutes";
 
     Timer = {
-      OnBootSec = "5m";
-      OnUnitActiveSec = "30m";
+      # Run on the hour and half-hour with tight accuracy and catch-up on wake.
+      OnCalendar = "*:00/30";
+      AccuracySec = "5s";
       Persistent = true;
       WakeSystem = true;
       Unit = "journal-agent.service";
